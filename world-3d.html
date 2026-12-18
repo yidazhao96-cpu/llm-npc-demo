@@ -6,6 +6,7 @@
   <title>3D 验证场景 · 无人岛</title>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; touch-action: none; -webkit-user-select: none; user-select: none; }
+    #logLines, #logPanel, #dialogue, #npcThought, #logLines * { -webkit-user-select: text; user-select: text; }
     canvas { display: block; }
     #hud { position: fixed; left: 16px; bottom: 14px; color: #f4efe2; font: 13px ui-monospace, monospace;
            background: rgba(20,24,28,.55); padding: 6px 12px; border-radius: 8px; backdrop-filter: blur(4px); }
@@ -32,9 +33,10 @@
       background: rgba(16,19,23,.82); border: 1px solid rgba(244,239,226,.18); border-radius: 10px; backdrop-filter: blur(6px);
       display: flex; flex-direction: column; overflow: hidden; }
     #logPanel[hidden] { display: none; }
-    .log-hd { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; color: #f4efe2;
+    .log-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; color: #f4efe2;
       font: 12px ui-monospace, monospace; border-bottom: 1px solid rgba(244,239,226,.12); }
-    .log-hd button, #thinkBtn { color: #f4efe2; font: 11px ui-monospace, monospace; background: rgba(244,239,226,.12);
+    .log-hd .lhb { display: flex; gap: 6px; }
+    .log-hd button, #thinkBtn, #saveBtn { color: #f4efe2; font: 11px ui-monospace, monospace; background: rgba(244,239,226,.12);
       border: 1px solid rgba(244,239,226,.2); padding: 3px 8px; border-radius: 6px; cursor: pointer; }
     #logLines { overflow-y: auto; padding: 6px 10px; color: #d8d4c6; font: 11px/1.5 ui-monospace, monospace; }
     #logLines .lg { margin: 1px 0; word-break: break-word; white-space: pre-wrap; }
@@ -68,11 +70,10 @@
       backdrop-filter: blur(4px); }
     #pixSize { width: 110px; accent-color: #e8d9a8; }
     #pixVal { min-width: 30px; text-align: right; }
-    #stick { display: none; position: fixed; left: 24px; bottom: 28px; width: 128px; height: 128px; border-radius: 50%;
-      background: rgba(20,24,28,.35); border: 1px solid rgba(244,239,226,.25); z-index: 10; touch-action: none;
-      backdrop-filter: blur(2px); }
-    #stickKnob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
-      border-radius: 50%; background: rgba(244,239,226,.55); box-shadow: 0 2px 6px rgba(0,0,0,.3); pointer-events: none; }
+    #jRing { position: fixed; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%;
+      border: 1px solid rgba(244,239,226,.35); background: rgba(20,24,28,.16); pointer-events: none; z-index: 8; display: none; }
+    #jKnob { position: fixed; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%;
+      background: rgba(244,239,226,.42); pointer-events: none; z-index: 8; display: none; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
     @media (pointer: coarse), (max-width: 760px) {
       #stick { display: block; }
       #hud { left: 50%; transform: translateX(-50%); bottom: 10px; font-size: 11px; }
@@ -85,7 +86,6 @@
 </head>
 <body>
   <div id="hud">WASD 移动 · Shift 跑 · E 捡/给 · Q 放下 · T 搭话 · P 像素</div>
-  <div id="stick"><div id="stickKnob"></div></div>
   <div id="pix">
     <button id="pixBtn">像素滤镜：开</button>
     <label id="pixLabel">像素 <input id="pixSize" type="range" min="1" max="8" step="1" value="2"><span id="pixVal">2px</span></label>
@@ -99,7 +99,7 @@
   <div id="npcSpeech" class="bubble"></div>
   <div id="npcMutter" class="bubble mutter"></div>
   <div id="logPanel" hidden>
-    <div class="log-hd"><span>会话日志</span><button id="thinkBtn" type="button">思考：开</button></div>
+    <div class="log-hd"><span>会话日志</span><span class="lhb"><button id="thinkBtn" type="button">思考：开</button><button id="saveBtn" type="button">导出</button></span></div>
     <div id="logLines"></div>
   </div>
   <div id="dialogue" hidden>
@@ -1279,39 +1279,40 @@
     addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
     addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
-    // 触屏摇杆
-    const stickEl = document.getElementById('stick');
-    const stickKnob = document.getElementById('stickKnob');
+    // 浮动触屏摇杆：在画面任意处按下即为原点，拖动方向＝移动方向
     const stick = { active: false, x: 0, y: 0 };
-    let stickCenter = null;
-    const stickMove = (e) => {
-      if (!stickCenter) return;
-      const dx = e.clientX - stickCenter.x, dy = e.clientY - stickCenter.y;
-      const max = 46, l = Math.hypot(dx, dy);
-      const k = l > max ? max / l : 1;
-      stickKnob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-      stick.x = (dx * k) / max;
-      stick.y = (dy * k) / max;
-      const mag = Math.hypot(stick.x, stick.y);
-      if (mag < 0.22) { stick.x = 0; stick.y = 0; }
-    };
-    const stickEnd = () => {
-      stick.active = false; stick.x = 0; stick.y = 0;
-      stickKnob.style.transform = 'translate(0px, 0px)';
-    };
-    stickEl.addEventListener('pointerdown', e => {
-      stick.active = true;
-      try { stickEl.setPointerCapture(e.pointerId); } catch {}
-      const r = stickEl.getBoundingClientRect();
-      stickCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      stickMove(e);
+    const jRing = document.createElement('div'); jRing.id = 'jRing';
+    const jKnob = document.createElement('div'); jKnob.id = 'jKnob';
+    document.body.appendChild(jRing); document.body.appendChild(jKnob);
+    let jId = null, jOx = 0, jOy = 0;
+    const canvasEl = renderer.domElement;
+    canvasEl.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch' || jId !== null) return;
+      jId = e.pointerId; jOx = e.clientX; jOy = e.clientY;
+      jRing.style.left = jOx + 'px'; jRing.style.top = jOy + 'px'; jRing.style.display = 'block';
+      jKnob.style.left = jOx + 'px'; jKnob.style.top = jOy + 'px'; jKnob.style.display = 'block';
+      stick.active = true; stick.x = 0; stick.y = 0;
+      try { canvasEl.setPointerCapture(e.pointerId); } catch (err) {}
       e.preventDefault();
     });
-    stickEl.addEventListener('pointermove', e => { if (stick.active) { stickMove(e); e.preventDefault(); } });
-    stickEl.addEventListener('pointerup', stickEnd);
-    stickEl.addEventListener('pointercancel', stickEnd);
+    canvasEl.addEventListener('pointermove', e => {
+      if (e.pointerId !== jId) return;
+      const dx = e.clientX - jOx, dy = e.clientY - jOy;
+      const max = 46, l = Math.hypot(dx, dy), k = l > max ? max / l : 1;
+      jKnob.style.left = (jOx + dx * k) + 'px';
+      jKnob.style.top = (jOy + dy * k) + 'px';
+      stick.x = (dx * k) / max; stick.y = (dy * k) / max;
+      if (Math.hypot(stick.x, stick.y) < 0.2) { stick.x = 0; stick.y = 0; }
+    });
+    const stickOff = (e) => {
+      if (e && e.pointerId !== jId) return;
+      jId = null; stick.active = false; stick.x = 0; stick.y = 0;
+      jRing.style.display = 'none'; jKnob.style.display = 'none';
+    };
+    canvasEl.addEventListener('pointerup', stickOff);
+    canvasEl.addEventListener('pointercancel', stickOff);
     if (matchMedia('(pointer: coarse)').matches) {
-      document.getElementById('hud').textContent = '拖动摇杆移动 · 右下按钮 捡/给/搭话';
+      document.getElementById('hud').textContent = '任意处拖动＝摇杆 · 右下按钮 捡/给/搭话';
     }
     const camTarget = new THREE.Vector3(pl.position.x, 0.9, pl.position.z);
     const camDesired = new THREE.Vector3();
@@ -1441,7 +1442,7 @@
       memory: ['我醒来时天已经亮了，浑身湿透，像是被海浪冲上来的。', '我在岛上转了一圈，没找到淡水，也没看到船。'],
       facts: [], knowledge: [], npcSaid: [], recentDialogue: [], events: [],
       npcLast: '', dialogue: false, history: [], options: [], busy: false,
-      pending: null, cogOn: true, cogBusy: false, lastCog: -99999, lastActivity: performance.now(),
+      pending: null, resolving: false, cogOn: true, cogBusy: false, lastCog: -99999, lastActivity: performance.now(),
       item: null, received: [], thought: '', wasInWater: false, t: 0,
       npc: {
         mode: 'idle', focus: 'self', want: null, target: null, activity: '在空地里站着',
@@ -1466,6 +1467,7 @@
     const optBtns = [...document.querySelectorAll('#dlgOpts .dopt')];
     const logBtn = document.getElementById('logBtn');
     const thinkBtn = document.getElementById('thinkBtn');
+    const saveBtn = document.getElementById('saveBtn');
     const dlgCloseBtn = document.getElementById('dlgClose');
     actBtn.style.display = 'none';
 
@@ -1473,7 +1475,10 @@
     let npcAnimMoving = false;
     let gActFn = null;
 
+    G.logLines = [];
     function addLog(text) {
+      G.logLines.push(text);
+      if (G.logLines.length > 400) G.logLines.shift();
       const line = document.createElement('div');
       line.className = 'lg';
       const ts = Math.round((gNow() - (window.__t0 || (window.__t0 = gNow()))) / 1000);
@@ -1578,10 +1583,12 @@
       for (const o of NP_OBST) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = { x: o.x, z: o.z }; } }
       return best;
     }
+    const isCoarse = matchMedia('(pointer: coarse)').matches;
+    const kk = (k) => isCoarse ? '' : k + ' ';
     const npDist = () => Math.hypot(np.position.x - pl.position.x, np.position.z - pl.position.z);
     const nearNpc = () => npDist() < 3.0;
     function nearItem() {
-      let best = null, bd = 1.8;
+      let best = null, bd = 2.2;
       for (const it of groundItems) { const d = Math.hypot(it.x - pl.position.x, it.z - pl.position.z); if (d < bd) { bd = d; best = it; } }
       return best;
     }
@@ -1657,7 +1664,7 @@
       }
     }
     function triggerCog(reason) {
-      if (!LLM || !G.cogOn || G.cogBusy || G.dialogue || G.pending) return;
+      if (!LLM || !G.cogOn || G.cogBusy || G.dialogue || G.pending || G.resolving) return;
       if (reason !== 'give' && gNow() - G.lastCog < COG_COOLDOWN) return;
       runCog(reason);
     }
@@ -1857,7 +1864,7 @@
       const target = /船|破船|船骸|船舱/.test(action) ? { x: 1.5, z: 10.6 } : null;
       G.pending = { action, target };
       if (target) { G.npc.focus = 'self'; G.npc.target = null; G.npc.want = null; }
-      else resolveActionNow(action);
+      else { G.resolving = true; resolveActionNow(action); }
     }
     async function resolveActionNow(action) {
       addLog(`你们开始：${action}`);
@@ -1870,7 +1877,7 @@
         const line = res.npc_speech || '';
         if (isMeaningful(line)) { npcSay(line); addLog(`${NP_NAME} 说：「${line}」`); }
       } catch (err) { npcMetaSay(err); }
-      finally { G.pending = null; G.npc.focus = 'player'; }
+      finally { G.pending = null; G.resolving = false; G.npc.focus = 'player'; }
     }
 
     // ---------- 交互 ----------
@@ -1920,12 +1927,12 @@
     function updateHint() {
       if (G.dialogue) { actBtn.style.display = 'none'; gActFn = null; return; }
       let txt = '', fn = null;
-      if (G.item && nearNpc()) { txt = `E 递出「${G.item.name}」`; fn = doInteract; }
-      else if (G.item) { txt = `Q 放下「${G.item.name}」`; fn = doDrop; }
+      if (G.item && nearNpc()) { txt = `${kk('E')}递出「${G.item.name}」`; fn = doInteract; }
+      else if (G.item) { txt = `${kk('Q')}放下「${G.item.name}」`; fn = doDrop; }
       else {
         const it = nearItem();
-        if (it) { txt = `E 捡起「${it.name}」`; fn = doInteract; }
-        else if (nearNpc()) { txt = `T 搭话`; fn = doTalk; }
+        if (it) { txt = `${kk('E')}捡起「${it.name}」`; fn = doInteract; }
+        else if (nearNpc()) { txt = `${kk('T')}搭话`; fn = doTalk; }
       }
       gActFn = fn;
       if (txt) { actBtn.textContent = txt; actBtn.style.display = 'block'; }
@@ -1942,6 +1949,23 @@
     logBtn.addEventListener('click', () => {
       logPanel.hidden = !logPanel.hidden;
       logBtn.classList.remove('news');
+    });
+    saveBtn.addEventListener('click', () => {
+      const data = {
+        exportedAt: new Date().toISOString(),
+        log: G.logLines,
+        memory: G.memory, facts: G.facts, knowledge: G.knowledge, received: G.received.map((i) => i.name),
+        recentDialogue: G.recentDialogue, events: G.events, history: G.history,
+        player: { x: +pl.position.x.toFixed(2), z: +pl.position.z.toFixed(2), item: G.item ? G.item.name : null },
+        npc: { x: +np.position.x.toFixed(2), z: +np.position.z.toFixed(2) },
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `npc-3d-log-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
     });
     thinkBtn.addEventListener('click', () => {
       G.cogOn = !G.cogOn;
@@ -1987,11 +2011,16 @@
       if (playerMove.moving) G.lastActivity = gNow();
       updateNpcGame(dt);
       if (G.dialogue && npDist() > 4.8) closeDialogue('走远');
-      if (G.pending && G.pending.target) {
+      if (G.pending && G.pending.target && !G.resolving) {
         const pd = Math.hypot(np.position.x - G.pending.target.x, np.position.z - G.pending.target.z);
-        if (pd < 1.7) { const a = G.pending.action; resolveActionNow(a); }
+        if (pd < 1.7) {
+          const a = G.pending.action;
+          G.pending = null;
+          G.resolving = true;
+          resolveActionNow(a);
+        }
       }
-      if (!G.dialogue && !G.pending && G.cogOn && !G.cogBusy && G.lastActivity && gNow() - G.lastActivity <= IDLE_TIMEOUT && gNow() - G.lastCog >= COG_INTERVAL) {
+      if (!G.dialogue && !G.pending && !G.resolving && G.cogOn && !G.cogBusy && G.lastActivity && gNow() - G.lastActivity <= IDLE_TIMEOUT && gNow() - G.lastCog >= COG_INTERVAL) {
         triggerCog('timer');
       }
       updateHint();
