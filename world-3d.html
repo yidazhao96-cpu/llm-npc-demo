@@ -13,10 +13,11 @@
     #vignette { position: fixed; inset: 0; pointer-events: none;
                 background: radial-gradient(ellipse at center, rgba(0,0,0,0) 60%, rgba(0,0,0,0.18) 100%); }
     #pix { position: fixed; right: 16px; top: 14px; z-index: 10; display: flex; align-items: center; gap: 10px; }
-    #pix button { color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(20,24,28,.55);
+    #pix button, #snd button { color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(20,24,28,.55);
       border: 1px solid rgba(244,239,226,.25); padding: 6px 12px; border-radius: 8px; cursor: pointer;
       backdrop-filter: blur(4px); }
-    #pix button:hover { background: rgba(20,24,28,.75); }
+    #pix button:hover, #snd button:hover { background: rgba(20,24,28,.75); }
+    #snd { position: fixed; right: 16px; bottom: 70px; z-index: 11; }
     #pixLabel { color: #f4efe2; font: 13px ui-monospace, monospace; display: flex; align-items: center; gap: 6px;
       background: rgba(20,24,28,.55); border: 1px solid rgba(244,239,226,.25); padding: 4px 10px; border-radius: 8px;
       backdrop-filter: blur(4px); }
@@ -30,6 +31,10 @@
     @media (pointer: coarse), (max-width: 760px) {
       #stick { display: block; }
       #hud { left: 50%; transform: translateX(-50%); bottom: 10px; font-size: 11px; }
+      #pix button, #pixLabel, #snd button { font-size: 11px; padding: 4px 8px; }
+      #snd { left: 12px; right: auto; top: 10px; bottom: auto; }
+      #pixSize { width: 80px; }
+      #pixVal { min-width: 22px; }
     }
   </style>
 </head>
@@ -40,6 +45,7 @@
     <button id="pixBtn">像素滤镜：开</button>
     <label id="pixLabel">像素 <input id="pixSize" type="range" min="1" max="8" step="1" value="2"><span id="pixVal">2px</span></label>
   </div>
+  <div id="snd"><button id="sndBtn">声音：关</button></div>
   <div id="err"></div>
   <div id="vignette"></div>
   <script type="importmap">
@@ -1159,7 +1165,7 @@
     const fpGeo = new THREE.PlaneGeometry(1, 1); fpGeo.rotateX(-Math.PI / 2);
     const SUN_W = new THREE.Vector3(9, 17, 7).normalize();
     const fpPool = [];
-    let fpIdx = 0, fpSide = 1, fpDist = 0;
+    let fpIdx = 0, fpSide = 1, fpDist = 0, stepSndT = 0;
     for (let i = 0; i < FP_N; i++) {
       const m = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false,
@@ -1251,6 +1257,92 @@
     camera.position.set(camTarget.x, 12.5, camTarget.z + 10.5);
     camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
     const SPEED = 4.2;
+
+    // ---------- 程序化音效：海浪冲刷沙滩（噪声 + 涌浪包络） + 脚踩沙地 ----------
+    let AC = null, aMaster = null, aOn = false, aSurf = null, aStepBuf = null;
+    const sndBtn = document.getElementById('sndBtn');
+    function makeAudioBuffer(ctx, seconds, pink) {
+      const sr = ctx.sampleRate, n = Math.floor(sr * seconds);
+      const buf = ctx.createBuffer(1, n, sr);
+      const d = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < n; i++) {
+        const w = Math.random() * 2 - 1;
+        if (pink) {
+          b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+          b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+          b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+          d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+          b6 = w * 0.115926;
+        } else d[i] = w;
+      }
+      return buf;
+    }
+    function initAudio() {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      aMaster = AC.createGain(); aMaster.gain.value = 0.0; aMaster.connect(AC.destination);
+      const pinkBuf = makeAudioBuffer(AC, 6, true);
+      const whiteBuf = makeAudioBuffer(AC, 4, false);
+      aStepBuf = makeAudioBuffer(AC, 0.4, false);
+      const mkLoop = (buf) => { const s = AC.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
+      // 低频浪体
+      const low = mkLoop(pinkBuf);
+      const lowLP = AC.createBiquadFilter(); lowLP.type = 'lowpass'; lowLP.frequency.value = 170; lowLP.Q.value = 0.6;
+      const lowG = AC.createGain(); lowG.gain.value = 0.0;
+      low.connect(lowLP); lowLP.connect(lowG); lowG.connect(aMaster);
+      // 冲刷（中频水声，随涌浪变强）
+      const wash = mkLoop(pinkBuf);
+      const washBP = AC.createBiquadFilter(); washBP.type = 'bandpass'; washBP.frequency.value = 680; washBP.Q.value = 0.5;
+      const washG = AC.createGain(); washG.gain.value = 0.0;
+      wash.connect(washBP); washBP.connect(washG); washG.connect(aMaster);
+      // 泡沫嘶嘶（高频）
+      const hiss = mkLoop(whiteBuf);
+      const hissHP = AC.createBiquadFilter(); hissHP.type = 'highpass'; hissHP.frequency.value = 2300; hissHP.Q.value = 0.4;
+      const hissG = AC.createGain(); hissG.gain.value = 0.0;
+      hiss.connect(hissHP); hissHP.connect(hissG); hissG.connect(aMaster);
+      aSurf = { lowG, washG, hissG, washBP };
+      aOn = true;
+      if (AC.state === 'suspended') AC.resume();
+      aMaster.gain.setTargetAtTime(0.85, AC.currentTime, 0.4);
+    }
+    function toggleAudio() {
+      if (!AC) initAudio();
+      else if (aOn) { aOn = false; aMaster.gain.setTargetAtTime(0, AC.currentTime, 0.1); }
+      else { aOn = true; if (AC.state === 'suspended') AC.resume(); aMaster.gain.setTargetAtTime(0.85, AC.currentTime, 0.2); }
+      sndBtn.textContent = '声音：' + (aOn ? '开' : '关');
+    }
+    sndBtn.addEventListener('click', toggleAudio);
+    if (DBG.has('autoaudio')) toggleAudio();
+    function updateAudio(t, th, r01) {
+      if (!aOn || !AC || !aSurf) return;
+      const now = AC.currentTime;
+      const sw01 = 0.5 + 0.5 * Math.sin(t * 0.9 + th * 3.0);   // 与海水冲刷同相位
+      const a = Math.pow(sw01, 1.6);
+      const prox = 0.35 + 0.65 * r01;                          // 越靠岸越响
+      aSurf.lowG.gain.setTargetAtTime((0.30 + 0.16 * a) * prox, now, 0.30);
+      aSurf.washG.gain.setTargetAtTime((0.10 + 0.55 * a) * prox, now, 0.22);
+      aSurf.hissG.gain.setTargetAtTime((0.015 + 0.30 * a) * prox, now, 0.18);
+      aSurf.washBP.frequency.setTargetAtTime(560 + 380 * a, now, 0.25);
+    }
+    function playStep(vol) {
+      if (!aOn || !AC || !aStepBuf) return;
+      const t = AC.currentTime;
+      const src = AC.createBufferSource(); src.buffer = aStepBuf;
+      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 800 + Math.random() * 700; bp.Q.value = 0.9;
+      const g = AC.createGain();
+      const dur = 0.09 + Math.random() * 0.05;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.5 * vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+      src.connect(bp); bp.connect(g); g.connect(aMaster);
+      src.start(t, Math.random() * 0.2, dur + 0.04);
+      const o = AC.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(110 + Math.random() * 30, t);
+      o.frequency.exponentialRampToValueAtTime(55, t + 0.07);
+      const og = AC.createGain(); og.gain.setValueAtTime(0.22 * vol, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 0.08);
+      o.connect(og); og.connect(aMaster); o.start(t); o.stop(t + 0.09);
+    }
+
 
     function animateChar(ch, moving, t, phase = 0, baseY = 0) {
       const sw = moving ? Math.sin(t * 10 + phase) : 0;
@@ -1345,9 +1437,17 @@
         p.userData.crown.rotation.z = Math.sin(t * 0.7 + p.position.x) * 0.02;
       }
       // 海面流动 + 浪花呼吸
+      // ---------- 音效驱动 ----------
+      {
+        const ath = Math.atan2(pl.position.z, pl.position.x);
+        const ar = Math.min(1, Math.hypot(pl.position.x, pl.position.z) / islandR(ath));
+        updateAudio(t, ath, ar);
+      }
       // ---------- 脚印：在沙子上走动时留下 ----------
       if (moving && !(waterYAt(pl.position.x, pl.position.z, t) - terrainY(pl.position.x, pl.position.z) > 0.03) && puddleAt(pl.position.x, pl.position.z) === null && !onGrass(pl.position.x, pl.position.z)) {
         fpDist += SPEED * dt;
+        stepSndT -= dt;
+        if (stepSndT <= 0) { stepSndT = 0.27 + Math.random() * 0.08; playStep(0.7 + Math.random() * 0.3); }
         if (fpDist > 0.40) {
           fpDist = 0;
           const perpX = -mz, perpZ = mx;
@@ -1376,6 +1476,7 @@
           fp.mat.uniforms.uFade.value = 1 - (u * u * (3 - 2 * u)) * 0.70;
         }
       }
+      if (!moving) stepSndT = 0;
       // ---------- 踩水泡沫生成 ----------
       if (!moving) stepTimer = 0;
       stepTimer -= dt;
