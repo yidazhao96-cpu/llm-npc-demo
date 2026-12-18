@@ -642,12 +642,15 @@
       g.setIndex(idx); g.computeVertexNormals();
       return g;
     }
+    const grassBlobs = [];
     function makePatch(cx, cz, seed) {
       const g = new THREE.Group();
       const n = 3 + (seed % 2);
       for (let i = 0; i < n; i++) {
         const ox = (rnd() - 0.5) * 1.7, oz = (rnd() - 0.5) * 1.7;
-        const disc = new THREE.Mesh(blobGeo(0.85 + rnd() * 1.05, seed + i * 3.1, cx, cz, ox, oz),
+        const rad = 0.85 + rnd() * 1.05;
+        grassBlobs.push({ x: cx + ox, z: cz + oz, r: rad * 0.92 });
+        const disc = new THREE.Mesh(blobGeo(rad, seed + i * 3.1, cx, cz, ox, oz),
           mat(i % 2 ? 0x8a9c3f : 0x7d9138));
         disc.position.set(ox, 0, oz);
         disc.receiveShadow = true;
@@ -656,6 +659,10 @@
       g.position.set(cx, terrainY(cx, cz), cz);
       return g;
     }
+    const onGrass = (x, z) => {
+      for (const b of grassBlobs) if (Math.hypot(x - b.x, z - b.z) < b.r) return true;
+      return false;
+    };
     scene.add(makePatch(-1.2, -1.2, 0));
     scene.add(makePatch(5.2, 1.6, 1));
     scene.add(makePatch(-3.6, 6.2, 2));
@@ -718,10 +725,12 @@
         const L = big
           ? 0.60
           : 0.70 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.05 + u * 0.95)), 0.9);
-        // 宽度三档：根 0.175 → 中 0.145 → 尖 0.114 递减（平滑过渡）
+        // 宽度三档（更明显）：根 0.175 → 中 0.130 → 尖 0.114 递减
         const wbTip = 0.114 * (1.09 - 0.34 * u);
-        const wbMid = 0.175 + (0.145 - 0.175) * Math.min(1, Math.max(0, (u - 0.10) / 0.30));
-        const wb = u < 0.62 ? wbMid : wbMid + (wbTip - wbMid) * Math.min(1, Math.max(0, (u - 0.62) / 0.14));
+        let wb;
+        if (u < 0.28) wb = 0.175 + (0.130 - 0.175) * Math.min(1, Math.max(0, (u - 0.14) / 0.14));
+        else if (u < 0.60) wb = 0.130;
+        else wb = 0.130 + (wbTip - 0.130) * Math.min(1, Math.max(0, (u - 0.60) / 0.16));
         const dirx = 0.50 * L, diry = -0.18 * L, dirz = L;
         for (const sd of [1, -1]) {
           const dz = sd * dirz;
@@ -788,7 +797,7 @@
         crown.add(f);
         fronds.push({ m: f, by: f.rotation.y, bz: f.rotation.z, ph: i * 0.8 });
       }
-      for (const [cx, cy, cz] of [[0.30, 0.21, 0.12], [-0.27, 0.19, 0.16], [0.04, 0.17, -0.30]]) {
+      for (const [cx, cy, cz] of [[0.30, 0.33, 0.12], [-0.27, 0.31, 0.16], [0.04, 0.29, -0.30]]) {
         const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 1), cocoMat);
         c.position.set(cx, cy, cz); c.castShadow = true; crown.add(c);
       }
@@ -1146,7 +1155,7 @@
     if (DBG.has('nofoam')) stepMesh.visible = false;
     scene.add(stepMesh);
     // ---------- 脚印：贴地小片，带「凹陷」明暗（不是纯贴图），会随时间消失 ----------
-    const FP_N = 80, FP_LIFE = 7.0;
+    const FP_N = 64, FP_LIFE = 4.2;
     const fpGeo = new THREE.PlaneGeometry(1, 1); fpGeo.rotateX(-Math.PI / 2);
     const SUN_W = new THREE.Vector3(9, 17, 7).normalize();
     const fpPool = [];
@@ -1337,7 +1346,7 @@
       }
       // 海面流动 + 浪花呼吸
       // ---------- 脚印：在沙子上走动时留下 ----------
-      if (moving && !(waterYAt(pl.position.x, pl.position.z, t) - terrainY(pl.position.x, pl.position.z) > 0.03) && puddleAt(pl.position.x, pl.position.z) === null) {
+      if (moving && !(waterYAt(pl.position.x, pl.position.z, t) - terrainY(pl.position.x, pl.position.z) > 0.03) && puddleAt(pl.position.x, pl.position.z) === null && !onGrass(pl.position.x, pl.position.z)) {
         fpDist += SPEED * dt;
         if (fpDist > 0.40) {
           fpDist = 0;
@@ -1349,7 +1358,7 @@
           fp.m.position.set(fx, terrainY(fx, fz) + 0.022, fz);
           fp.m.rotation.y = Math.atan2(mx, mz);
           fp.mat.uniforms.uYaw.value = Math.atan2(mx, mz);
-          fp.m.scale.set(0.26, 1, 0.36);
+          fp.m.scale.set(0.17, 1, 0.25);
           fp.mat.uniforms.uFade.value = 1;
           fp.m.visible = true;
           fp.age = 0; fp.used = true;
@@ -1359,8 +1368,13 @@
         const fp = fpPool[i];
         if (!fp.used) continue;
         fp.age += dt;
-        if (fp.age >= FP_LIFE) { fp.used = false; fp.m.visible = false; }
-        else fp.mat.uniforms.uFade.value = 1 - fp.age / FP_LIFE;
+        const t01 = fp.age / FP_LIFE;
+        // 前 25% 保持全亮，之后缓动渐隐到 0.3；到 80% 直接 pop 消失（和泡沫一致）
+        if (t01 >= 0.80) { fp.used = false; fp.m.visible = false; }
+        else {
+          const u = Math.min(1, Math.max(0, (t01 - 0.25) / (0.80 - 0.25)));
+          fp.mat.uniforms.uFade.value = 1 - (u * u * (3 - 2 * u)) * 0.70;
+        }
       }
       // ---------- 踩水泡沫生成 ----------
       if (!moving) stepTimer = 0;
@@ -1415,11 +1429,11 @@
       cloudMat.uniforms.uTime.value = t;
       if (sandMat.userData.shader) sandMat.userData.shader.uniforms.uTime.value = t;
 
-      camTarget.x += (pl.position.x - camTarget.x) * Math.min(1, dt * 4);
-      camTarget.z += (pl.position.z - camTarget.z) * Math.min(1, dt * 4);
+      camTarget.x += (pl.position.x - camTarget.x) * Math.min(1, dt * 7.5);
+      camTarget.z += (pl.position.z - camTarget.z) * Math.min(1, dt * 7.5);
       camTarget.y = terrainY(pl.position.x, pl.position.z) + 0.9;
       camDesired.set(camTarget.x, 12.5, camTarget.z + 10.5);
-      camera.position.lerp(camDesired, Math.min(1, dt * 3.5));
+      camera.position.lerp(camDesired, Math.min(1, dt * 6.5));
       camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
       sun.position.set(camTarget.x + 9, 17, camTarget.z + 7);
       sun.target.position.set(camTarget.x, 0, camTarget.z);
