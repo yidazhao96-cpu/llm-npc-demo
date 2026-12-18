@@ -1340,19 +1340,14 @@
       if (!aOn || !AC || !aStepBuf) return;
       const t = AC.currentTime;
       const src = AC.createBufferSource(); src.buffer = aStepBuf;
-      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1000 + Math.random() * 900; bp.Q.value = 0.9;
+      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300 + Math.random() * 1100; bp.Q.value = 0.7;
       const g = AC.createGain();
-      const dur = 0.09 + Math.random() * 0.05;
+      const dur = 0.06 + Math.random() * 0.035;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.30 * vol, t + 0.008);
+      g.gain.linearRampToValueAtTime(0.16 * vol, t + 0.006);
       g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
       src.connect(bp); bp.connect(g); g.connect(aMaster);
       src.start(t, Math.random() * 0.2, dur + 0.04);
-      const o = AC.createOscillator(); o.type = 'sine';
-      o.frequency.setValueAtTime(150 + Math.random() * 30, t);
-      o.frequency.exponentialRampToValueAtTime(90, t + 0.05);
-      const og = AC.createGain(); og.gain.setValueAtTime(0.045 * vol, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 0.08);
-      o.connect(og); og.connect(aMaster); o.start(t); o.stop(t + 0.09);
     }
 
 
