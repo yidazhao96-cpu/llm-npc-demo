@@ -626,15 +626,15 @@
     }
     pebbles.castShadow = true; pebbles.receiveShadow = true; scene.add(pebbles);
     // 草皮斑块：不规则有机形状（噪声扰动半径），顶点贴合地形高度（不再是平片穿插）
-    function blobGeo(radius, seed, cx, cz, ox, oz) {
+    function blobGeo(radius, seed, cx, cz, ox, oz, yOff = 0.020) {
       const N = 44, pos = [], idx = [];
       const baseY = terrainY(cx, cz);
-      pos.push(0, terrainY(cx + ox, cz + oz) - baseY + 0.024, 0);
+      pos.push(0, terrainY(cx + ox, cz + oz) - baseY + yOff + 0.004, 0);
       for (let i = 0; i < N; i++) {
         const a = (i / N) * Math.PI * 2;
         const rr = radius * (0.72 + 0.20 * Math.sin(a * 3 + seed * 1.7) + 0.10 * Math.sin(a * 5 + seed * 2.3) + 0.06 * Math.sin(a * 9 + seed));
         const lx = Math.cos(a) * rr, lz = Math.sin(a) * rr;
-        pos.push(lx, terrainY(cx + ox + lx, cz + oz + lz) - baseY + 0.020, lz);
+        pos.push(lx, terrainY(cx + ox + lx, cz + oz + lz) - baseY + yOff, lz);
       }
       for (let i = 0; i < N; i++) idx.push(0, 1 + ((i + 1) % N), 1 + i);
       const g = new THREE.BufferGeometry();
@@ -650,7 +650,7 @@
         const ox = (rnd() - 0.5) * 1.7, oz = (rnd() - 0.5) * 1.7;
         const rad = 0.85 + rnd() * 1.05;
         grassBlobs.push({ x: cx + ox, z: cz + oz, r: rad * 0.92 });
-        const disc = new THREE.Mesh(blobGeo(rad, seed + i * 3.1, cx, cz, ox, oz),
+        const disc = new THREE.Mesh(blobGeo(rad, seed + i * 3.1, cx, cz, ox, oz, 0.020 + i * 0.012),
           mat(i % 2 ? 0x8a9c3f : 0x7d9138));
         disc.position.set(ox, 0, oz);
         disc.receiveShadow = true;
