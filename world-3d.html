@@ -9,15 +9,60 @@
     canvas { display: block; }
     #hud { position: fixed; left: 16px; bottom: 14px; color: #f4efe2; font: 13px ui-monospace, monospace;
            background: rgba(20,24,28,.55); padding: 6px 12px; border-radius: 8px; backdrop-filter: blur(4px); }
-    #err { position: fixed; left: 16px; top: 14px; color: #ffb4a8; font: 13px ui-monospace, monospace; white-space: pre-wrap; }
+    #err { position: fixed; left: 16px; top: 56px; color: #ffb4a8; font: 12px ui-monospace, monospace; white-space: pre-wrap; z-index: 9; max-width: 60vw; }
     #vignette { position: fixed; inset: 0; pointer-events: none;
                 background: radial-gradient(ellipse at center, rgba(0,0,0,0) 60%, rgba(0,0,0,0.18) 100%); }
     #pix { position: fixed; right: 16px; top: 14px; z-index: 10; display: flex; align-items: center; gap: 10px; }
-    #pix button, #snd button { color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(20,24,28,.55);
+    #pix button, #snd button, #tl button { color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(20,24,28,.55);
       border: 1px solid rgba(244,239,226,.25); padding: 6px 12px; border-radius: 8px; cursor: pointer;
       backdrop-filter: blur(4px); }
-    #pix button:hover, #snd button:hover { background: rgba(20,24,28,.75); }
-    #snd { position: fixed; right: 16px; bottom: 70px; z-index: 11; }
+    #pix button:hover, #snd button:hover, #tl button:hover { background: rgba(20,24,28,.75); }
+    #tl { position: fixed; left: 16px; top: 14px; display: flex; gap: 8px; z-index: 11; }
+    #npcThought { position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); max-width: min(52vw, 560px);
+      color: #f4efe2; font: 12px ui-monospace, monospace; background: rgba(20,24,28,.55); padding: 5px 10px; border-radius: 8px;
+      backdrop-filter: blur(4px); z-index: 9; display: none; text-align: center;
+      overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    #npcThought.on { display: -webkit-box; }
+    .bubble { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); max-width: 240px; color: #f4efe2;
+      font: 13px ui-monospace, monospace; background: rgba(20,24,28,.72); padding: 6px 10px; border-radius: 10px;
+      text-align: center; z-index: 12; pointer-events: none; display: none; line-height: 1.35; }
+    #logBtn.news::after { content: ' ●'; color: #e8c97a; }
+    .bubble.mutter { color: #cfc9b8; font-style: italic; font-size: 12px; background: rgba(20,24,28,.5); }
+    #logPanel { position: fixed; left: 16px; top: 56px; width: 300px; max-width: calc(100vw - 24px); max-height: 46vh; z-index: 15;
+      background: rgba(16,19,23,.82); border: 1px solid rgba(244,239,226,.18); border-radius: 10px; backdrop-filter: blur(6px);
+      display: flex; flex-direction: column; overflow: hidden; }
+    #logPanel[hidden] { display: none; }
+    .log-hd { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; color: #f4efe2;
+      font: 12px ui-monospace, monospace; border-bottom: 1px solid rgba(244,239,226,.12); }
+    .log-hd button, #thinkBtn { color: #f4efe2; font: 11px ui-monospace, monospace; background: rgba(244,239,226,.12);
+      border: 1px solid rgba(244,239,226,.2); padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+    #logLines { overflow-y: auto; padding: 6px 10px; color: #d8d4c6; font: 11px/1.5 ui-monospace, monospace; }
+    #logLines .lg { margin: 1px 0; word-break: break-word; white-space: pre-wrap; }
+    #logLines .lg .t { color: #8a8878; }
+    #actBtn { position: fixed; right: 16px; bottom: 70px; z-index: 12; display: none;
+      color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(20,24,28,.6);
+      border: 1px solid rgba(244,239,226,.3); padding: 8px 14px; border-radius: 10px; cursor: pointer; backdrop-filter: blur(4px); }
+    #dialogue { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(620px, calc(100vw - 24px));
+      z-index: 20; background: rgba(16,19,23,.9); border: 1px solid rgba(244,239,226,.2); border-radius: 12px;
+      padding: 12px 14px; backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 8px; }
+    #dialogue[hidden] { display: none; }
+    #dlgPrompt { color: #f4efe2; font: 13px/1.5 ui-monospace, monospace; }
+    #dlgPrompt .who { color: #e8c97a; }
+    #dlgPlayer { color: #a9c8ff; font: 12px/1.45 ui-monospace, monospace; }
+    #dlgPlayer:empty { display: none; }
+    #dlgOpts { display: flex; flex-direction: column; gap: 6px; }
+    .dopt { text-align: left; color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(244,239,226,.08);
+      border: 1px solid rgba(244,239,226,.18); padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+    .dopt:hover { background: rgba(244,239,226,.16); }
+    #dlgClose { align-self: flex-end; color: #cfc9b8; font: 11px ui-monospace, monospace; background: none; border: none; cursor: pointer; }
+    @media (pointer: coarse), (max-width: 760px) {
+      #npcThought { bottom: 64px; font-size: 11px; max-width: 44vw; }
+      .bubble { font-size: 12px; max-width: 190px; }
+      #logPanel { left: 12px; top: 52px; width: 300px; max-height: 38vh; }
+      #actBtn { right: 12px; bottom: 70px; font-size: 12px; padding: 7px 12px; }
+      #dialogue { bottom: 92px; }
+      #dlgPrompt, .dopt { font-size: 12px; }
+    }
     #pixLabel { color: #f4efe2; font: 13px ui-monospace, monospace; display: flex; align-items: center; gap: 6px;
       background: rgba(20,24,28,.55); border: 1px solid rgba(244,239,226,.25); padding: 4px 10px; border-radius: 8px;
       backdrop-filter: blur(4px); }
@@ -31,21 +76,42 @@
     @media (pointer: coarse), (max-width: 760px) {
       #stick { display: block; }
       #hud { left: 50%; transform: translateX(-50%); bottom: 10px; font-size: 11px; }
-      #pix button, #pixLabel, #snd button { font-size: 11px; padding: 4px 8px; }
-      #snd { left: 12px; right: auto; top: 10px; bottom: auto; }
+      #pix button, #pixLabel, #snd button, #tl button { font-size: 11px; padding: 4px 8px; }
+      #tl { left: 12px; top: 10px; }
       #pixSize { width: 80px; }
       #pixVal { min-width: 22px; }
     }
   </style>
 </head>
 <body>
-  <div id="hud">WASD 移动 · 俯视跟随相机 · P 开关像素滤镜 · [ ] 调像素大小</div>
+  <div id="hud">WASD 移动 · Shift 跑 · E 捡/给 · Q 放下 · T 搭话 · P 像素</div>
   <div id="stick"><div id="stickKnob"></div></div>
   <div id="pix">
     <button id="pixBtn">像素滤镜：开</button>
     <label id="pixLabel">像素 <input id="pixSize" type="range" min="1" max="8" step="1" value="2"><span id="pixVal">2px</span></label>
   </div>
-  <div id="snd"><button id="sndBtn">声音：关</button></div>
+  <div id="tl">
+    <button id="sndBtn">声音：关</button>
+    <button id="logBtn">日志</button>
+  </div>
+  <div id="actBtn"></div>
+  <div id="npcThought"></div>
+  <div id="npcSpeech" class="bubble"></div>
+  <div id="npcMutter" class="bubble mutter"></div>
+  <div id="logPanel" hidden>
+    <div class="log-hd"><span>会话日志</span><button id="thinkBtn" type="button">思考：开</button></div>
+    <div id="logLines"></div>
+  </div>
+  <div id="dialogue" hidden>
+    <div id="dlgPrompt"></div>
+    <div id="dlgPlayer"></div>
+    <div id="dlgOpts">
+      <button class="dopt" type="button" hidden></button>
+      <button class="dopt" type="button" hidden></button>
+      <button class="dopt" type="button" hidden></button>
+    </div>
+    <button id="dlgClose" type="button">结束对话</button>
+  </div>
   <div id="err"></div>
   <div id="vignette"></div>
   <script type="importmap">
@@ -1048,11 +1114,7 @@
     }
 
     // 地面散落椰子
-    const cocoSpots = [[2.6, -2.0], [-1.6, 2.6], [3.2, -0.6], [-3.4, -1.0], [0.6, 6.4], [-7.0, -0.6]];
-    for (const [x, z] of cocoSpots) {
-      const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), cocoMat);
-      c.position.set(x, terrainY(x, z) + 0.14, z); c.castShadow = true; scene.add(c);
-    }
+    const cocoSpots = [];
 
     // ---------- 接地暗部（伪 AO）：物体根部一个柔和暗盘，落地感 ----------
     const aoTex = (() => {
@@ -1076,7 +1138,7 @@
     addAO(4.4, 3.2, 1.6);
     addAO(1.6, 4.8, 1.0); addAO(-2.8, 2.4, 1.0); addAO(6.07, 4.78, 1.0);
     addAO(1.5, 12.6, 1.9);
-    for (const [x, z] of cocoSpots) addAO(x, z, 0.42);
+    for (const [x, z] of [[2.6, -2.0], [-1.6, 2.6], [3.2, -0.6], [-3.4, -1.0], [0.6, 6.4]]) addAO(x, z, 0.42);
 
     // ---------- 浪花：3D 小圆球（InstancedMesh）+ 大小涨落 ----------
     const foamGeo = new THREE.SphereGeometry(1, 10, 8);
@@ -1249,7 +1311,7 @@
     stickEl.addEventListener('pointerup', stickEnd);
     stickEl.addEventListener('pointercancel', stickEnd);
     if (matchMedia('(pointer: coarse)').matches) {
-      document.getElementById('hud').textContent = '拖动左下摇杆移动 · 右上开关像素滤镜';
+      document.getElementById('hud').textContent = '拖动摇杆移动 · 右下按钮 捡/给/搭话';
     }
     const camTarget = new THREE.Vector3(pl.position.x, 0.9, pl.position.z);
     const camDesired = new THREE.Vector3();
@@ -1365,6 +1427,578 @@
       for (const e of ch.eyes) e.scale.y = blink;
     }
 
+    // ================= 玩法系统（移植自 2D 版：感知 / 认知 / 对话 / 共同行动） =================
+    let LLM = null;
+    try {
+      const [brainM, dlgM, actM] = await Promise.all([
+        import('./js/brain.js'), import('./js/dialogue.js'), import('./js/action.js'),
+      ]);
+      LLM = { decide: brainM.decide, openingOptions: dlgM.openingOptions, dialogueTurn: dlgM.dialogueTurn, resolveAction: actM.resolveAction };
+    } catch (e) { console.warn('[game] LLM disabled (js/llm-config.js missing?):', e); }
+
+    const NP_NAME = '陌生人';
+    const G = {
+      memory: ['我醒来时天已经亮了，浑身湿透，像是被海浪冲上来的。', '我在岛上转了一圈，没找到淡水，也没看到船。'],
+      facts: [], knowledge: [], npcSaid: [], recentDialogue: [], events: [],
+      npcLast: '', dialogue: false, history: [], options: [], busy: false,
+      pending: null, cogOn: true, cogBusy: false, lastCog: -99999, lastActivity: performance.now(),
+      item: null, received: [], thought: '', wasInWater: false, t: 0,
+      npc: {
+        mode: 'idle', focus: 'self', want: null, target: null, activity: '在空地里站着',
+        speech: '', speechUntil: 0, mutter: '', mutterUntil: 0, action: '', actionUntil: 0,
+      },
+    };
+    const gNow = () => performance.now();
+    const escHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const isMeaningful = (t) => { const s = (t || '').trim(); return s && !/^[.。…\s]+$/.test(s); };
+    const COG_INTERVAL = 8000, COG_COOLDOWN = 4000, IDLE_TIMEOUT = 30000;
+    const playerMove = { mx: 0, mz: 0, moving: false, running: false, speed: 0 };
+
+    const logPanel = document.getElementById('logPanel');
+    const logEl = document.getElementById('logLines');
+    const thoughtEl = document.getElementById('npcThought');
+    const speechEl = document.getElementById('npcSpeech');
+    const mutterEl = document.getElementById('npcMutter');
+    const actBtn = document.getElementById('actBtn');
+    const dlgEl = document.getElementById('dialogue');
+    const dlgPromptEl = document.getElementById('dlgPrompt');
+    const dlgPlayerEl = document.getElementById('dlgPlayer');
+    const optBtns = [...document.querySelectorAll('#dlgOpts .dopt')];
+    const logBtn = document.getElementById('logBtn');
+    const thinkBtn = document.getElementById('thinkBtn');
+    const dlgCloseBtn = document.getElementById('dlgClose');
+    actBtn.style.display = 'none';
+
+    let heldMesh = null;
+    let npcAnimMoving = false;
+    let gActFn = null;
+
+    function addLog(text) {
+      const line = document.createElement('div');
+      line.className = 'lg';
+      const ts = Math.round((gNow() - (window.__t0 || (window.__t0 = gNow()))) / 1000);
+      line.innerHTML = `<span class="t">[${ts}s]</span> ${escHtml(text)}`;
+      logEl.appendChild(line);
+      while (logEl.children.length > 200) logEl.removeChild(logEl.firstChild);
+      logEl.scrollTop = logEl.scrollHeight;
+      if (logPanel.hidden) logBtn.classList.add('news');
+    }
+
+    // ---------- 事件（供感知层「最近发生」） ----------
+    function addEvent(kind, data = {}) { G.events.push({ at: gNow(), kind, data }); }
+    function eventPhrase(e) {
+      if (e.kind === 'pickup') return `玩家捡起了「${e.data.item}」`;
+      if (e.kind === 'drop') return `玩家放下了「${e.data.item}」`;
+      if (e.kind === 'give') return `玩家把「${e.data.item}」递给了你`;
+      if (e.kind === 'water_in') return '玩家走进了浅水';
+      if (e.kind === 'water_out') return '玩家从水里走回沙滩';
+      return null;
+    }
+    function recentEventsText() {
+      const out = [];
+      for (let i = G.events.length - 1; i >= 0 && out.length < 4; i--) {
+        const ph = eventPhrase(G.events[i]);
+        if (!ph) continue;
+        const ago = Math.round((gNow() - G.events[i].at) / 1000);
+        if (ago > 20) break;
+        out.unshift(`${Math.max(0, ago)} 秒前 ${ph}`);
+      }
+      return out;
+    }
+
+    // ---------- 地面物品（3D 版） ----------
+    const ITEM_DEFS = [
+      { id: 'coconut', name: '椰子', x: 2.6, z: -2.0, color: '#8a5a2b', geo: 'ico', size: 0.17 },
+      { id: 'pebble', name: '石子', x: -1.6, z: 2.6, color: '#8a8f98', geo: 'ico', size: 0.13 },
+      { id: 'shell', name: '贝壳', x: 3.2, z: -0.6, color: '#f4a7c0', geo: 'cone', size: 0.14 },
+      { id: 'driftwood', name: '浮木', x: -3.4, z: -1.0, color: '#c8a87a', geo: 'box' },
+      { id: 'seaweed', name: '海藻', x: 0.6, z: 6.4, color: '#4f9a5a', geo: 'blob', size: 0.14 },
+    ];
+    const groundItems = [];
+    function itemGeometry(kind, size) {
+      if (kind === 'driftwood') return new THREE.BoxGeometry(0.55, 0.1, 0.16);
+      if (kind === 'cone') return new THREE.ConeGeometry(size, size * 1.1, 6);
+      if (kind === 'blob') return new THREE.SphereGeometry(size, 10, 8);
+      return new THREE.IcosahedronGeometry(size, 0);
+    }
+    function makeItemMesh(def) {
+      const mesh = new THREE.Mesh(itemGeometry(def.geo || 'ico', def.size || 0.14), mat(new THREE.Color(def.color).getHex()));
+      mesh.castShadow = true;
+      if (def.geo === 'blob') mesh.scale.set(1, 0.55, 1.3);
+      if (def.geo === 'driftwood') mesh.rotation.y = 0.7;
+      return mesh;
+    }
+    for (const def of ITEM_DEFS) {
+      const mesh = makeItemMesh(def);
+      mesh.position.set(def.x, terrainY(def.x, def.z) + 0.16, def.z);
+      scene.add(mesh);
+      groundItems.push({ id: def.id, name: def.name, color: def.color, geo: def.geo, size: def.size, x: def.x, z: def.z, mesh });
+    }
+    function setHeld() {
+      if (heldMesh) { pl.remove(heldMesh); heldMesh = null; }
+      if (G.item) {
+        heldMesh = makeItemMesh(G.item);
+        heldMesh.scale.multiplyScalar(0.95);
+        heldMesh.position.set(0.42, 0.86, 0.22);
+        pl.add(heldMesh);
+      }
+    }
+    function spawnItem(name, color, cx, cz) {
+      if (groundItems.some(g => g.name === name)) return;
+      const x = Math.max(-10, Math.min(10, cx + (Math.random() - 0.5) * 1.6));
+      const z = Math.max(-10, Math.min(10, cz + (Math.random() - 0.5) * 1.6));
+      if (Math.hypot(x, z) / islandR(Math.atan2(z, x)) > 0.9) return;
+      const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 0), mat(new THREE.Color(color || '#999').getHex()));
+      mesh.position.set(x, terrainY(x, z) + 0.16, z); mesh.castShadow = true; scene.add(mesh);
+      groundItems.push({ id: 'spawn_' + Math.random().toString(36).slice(2), name, color: color || '#999', geo: 'ico', size: 0.15, x, z, mesh });
+    }
+
+    // ---------- NPC / 玩家交互状态 ----------
+    const NP_OBST = [];
+    for (const [sx, sz, ss] of spots) NP_OBST.push({ x: sx, z: sz, r: 0.55 * ss + 0.15 });
+    NP_OBST.push({ x: 4.4, z: 3.2, r: 1.4 });
+    for (const [bx, bz] of [[1.6, 4.8], [-2.8, 2.4], [6.07, 4.78]]) NP_OBST.push({ x: bx, z: bz, r: 0.95 });
+    NP_OBST.push({ x: 1.5, z: 12.6, r: 1.5 });
+    function blocked3(x, z) {
+      const r = Math.hypot(x, z), R = islandR(Math.atan2(z, x));
+      if (r / R > 0.92) return true;
+      for (const o of NP_OBST) if (Math.hypot(x - o.x, z - o.z) < o.r) return true;
+      return false;
+    }
+    function randomReach(x, z, range) {
+      for (let i = 0; i < 24; i++) {
+        const tx = x + (Math.random() * 2 - 1) * range, tz = z + (Math.random() * 2 - 1) * range;
+        if (!blocked3(tx, tz)) return { x: tx, z: tz };
+      }
+      return { x, z };
+    }
+    function nearestThing(x, z, range) {
+      let best = null, bd = range;
+      for (const it of groundItems) { const d = Math.hypot(it.x - x, it.z - z); if (d < bd) { bd = d; best = { x: it.x, z: it.z }; } }
+      for (const o of NP_OBST) { const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = { x: o.x, z: o.z }; } }
+      return best;
+    }
+    const npDist = () => Math.hypot(np.position.x - pl.position.x, np.position.z - pl.position.z);
+    const nearNpc = () => npDist() < 3.0;
+    function nearItem() {
+      let best = null, bd = 1.8;
+      for (const it of groundItems) { const d = Math.hypot(it.x - pl.position.x, it.z - pl.position.z); if (d < bd) { bd = d; best = it; } }
+      return best;
+    }
+
+    // ---------- 感知层（3D 版观察摘要） ----------
+    const DIRS8 = ['东', '东南', '南', '西南', '西', '西北', '北', '东北'];
+    const dirName3 = (dx, dz) => DIRS8[Math.round((((Math.atan2(dz, dx) * 180 / Math.PI) + 360) % 360) / 45) % 8];
+    const distWord3 = (d) => d < 1 ? '不到 1 米' : Math.round(d) + ' 米';
+    const LANDMARKS = [];
+    for (const [sx, sz] of spots) LANDMARKS.push({ x: sx, z: sz, name: '一棵椰树' });
+    for (const [bx, bz] of [[1.6, 4.8], [-2.8, 2.4], [6.07, 4.78]]) LANDMARKS.push({ x: bx, z: bz, name: '一丛灌木' });
+    LANDMARKS.push({ x: 4.4, z: 3.2, name: '一块礁石' });
+    LANDMARKS.push({ x: 1.5, z: 12.6, name: '一艘破船' });
+    for (const [px2, pz2] of [[3.4, -3.6], [-2.6, 3.8], [5.0, 2.6]]) LANDMARKS.push({ x: px2, z: pz2, name: '一小片水洼' });
+    function perceive() {
+      const px = pl.position.x, pz = pl.position.z, nx = np.position.x, nz = np.position.z;
+      const dx = px - nx, dz = pz - nz;
+      const dist = Math.hypot(dx, dz);
+      const dir = dirName3(dx, dz);
+      const ux = dist > 0.01 ? dx / dist : 0, uz = dist > 0.01 ? dz / dist : 0;
+      const pm = playerMove;
+      const approach = pm.speed ? -(pm.mx * ux + pm.mz * uz) * pm.speed : 0;
+      const speedWord = !pm.moving ? '站着没动' : (pm.running ? '快速跑动' : '慢慢走动');
+      let moveWord = '';
+      if (pm.moving) {
+        if (pm.running && approach > 2.4) moveWord = '，快速朝你冲过来';
+        else if (approach > 1.2) moveWord = '，正慢慢朝你靠近';
+        else if (approach < -1.2) moveWord = '，正远离你';
+        else moveWord = '，在你附近徘徊';
+      }
+      const ry = pl.rotation.y;
+      const dot = Math.sin(ry) * ux + Math.cos(ry) * uz;
+      const faceWord = dot < -0.5 ? '，正面向你' : (dot > 0.5 ? '，背对着你' : '');
+      const hand = G.item ? `手里拿着一个${G.item.name}` : '空着手';
+      const inW = waterYAt(px, pz, G.t) - terrainY(px, pz) > 0.03;
+      const lines = [];
+      const received = G.received.length ? `；玩家给过你 ${G.received.length} 件东西` : '';
+      lines.push(`[你自己] 你${G.npc.activity}${received}。`);
+      const around = [];
+      for (const it of groundItems) {
+        const d = Math.hypot(it.x - nx, it.z - nz);
+        if (d <= 4) around.push(d < 1 ? `脚边有${it.name}` : `${dirName3(it.x - nx, it.z - nz)}边约${Math.round(d)}米有${it.name}`);
+      }
+      for (const lm of LANDMARKS) {
+        const d = Math.hypot(lm.x - nx, lm.z - nz);
+        if (d <= 4.5) around.push(d < 1 ? `脚边有${lm.name}` : `${dirName3(lm.x - nx, lm.z - nz)}边约${Math.round(d)}米有${lm.name}`);
+      }
+      if (around.length) lines.push(`[你周围] ${around.slice(0, 5).join('；')}`);
+      lines.push(`[玩家] 在你${dir}方约${distWord3(dist)}，${speedWord}${moveWord}${faceWord}；${hand}${inW ? '，正站在浅水里' : ''}。`);
+      const nearby = [];
+      for (const it of groundItems) {
+        const d = Math.hypot(it.x - px, it.z - pz);
+        if (d <= 4) nearby.push({ it, d });
+      }
+      nearby.sort((a, b) => a.d - b.d);
+      if (nearby.length) {
+        lines.push(`[附近] ${nearby.slice(0, 3).map(n => `${n.it.name}（${n.d < 1 ? '玩家脚边' : `玩家${distWord3(n.d)}外`}）`).join('；')}`);
+      }
+      const ev = recentEventsText();
+      if (ev.length) lines.push(`[最近发生] ${ev.join('；')}`);
+      return lines.join('\n');
+    }
+
+    // ---------- 认知层 ----------
+    function reasonLabel(r) {
+      switch (r) {
+        case 'timer': return '这是一次主动观察，没有特别事件发生。';
+        case 'pickup': return '刚刚发生：玩家捡起了一个东西。';
+        case 'give': return '刚刚发生：玩家把一件东西递给了你。';
+        case 'npc_retreat': return '刚刚发生：你后退了一步，和玩家拉开了一点距离。';
+        case 'water': return '刚刚发生：玩家走进了浅水。';
+        default: return '';
+      }
+    }
+    function triggerCog(reason) {
+      if (!LLM || !G.cogOn || G.cogBusy || G.dialogue || G.pending) return;
+      if (reason !== 'give' && gNow() - G.lastCog < COG_COOLDOWN) return;
+      runCog(reason);
+    }
+    async function runCog(reason) {
+      G.cogBusy = true;
+      G.npc.thinking = true;
+      try {
+        const summary = perceive();
+        const d = await LLM.decide(summary, G.memory, {
+          reason: reasonLabel(reason),
+          recentSaid: G.npcSaid.slice(-5),
+          facts: G.facts,
+          recentDialogue: G.recentDialogue.slice(-6),
+        });
+        applyDecision(d);
+      } catch (err) { npcMetaSay(err); }
+      finally { G.cogBusy = false; G.npc.thinking = false; G.lastCog = gNow(); }
+    }
+    function npcMetaSay(err) {
+      const status = err && err.status;
+      const msg = String((err && err.message) || err || '');
+      const line = status === 402 ? '……等等，给我供话的那东西好像欠费了，连不上了。你先自己待会儿。'
+        : (/超时|timeout|abort|网络|fetch|Failed|load/i.test(msg) ? '……信号断了，我连不上「上面」了。' : '……我脑子里那根线好像打结了，一时说不上来。');
+      npcSay(line);
+      addLog('LLM 错误：' + msg);
+    }
+    function npcSay(text) { G.npc.speech = text; G.npc.speechUntil = gNow() + 3000 + text.length * 130; }
+    function npcMutter(text) { G.npc.mutter = text; G.npc.mutterUntil = gNow() + 2600 + text.length * 110; }
+    function applyDecision(d) {
+      if (G.dialogue) return;
+      const actMap = { approach: '正朝玩家靠近', retreat: '想和玩家拉开距离', follow: '跟着玩家、保持距离', hold: '站在原地观察', wander: '在岛上走动', examine: '在查看周围的东西' };
+      G.npc.activity = actMap[d.intent] || '在空地里站着';
+      G.npc.focus = ['approach', 'retreat', 'follow', 'hold'].includes(d.intent) ? 'player' : 'self';
+      const distMap = { approach: 1.6, follow: 2.6, retreat: 5.0 };
+      if (d.intent === 'wander') { G.npc.want = null; G.npc.target = randomReach(np.position.x, np.position.z, 3.2); }
+      else if (d.intent === 'examine') { G.npc.want = null; G.npc.target = nearestThing(np.position.x, np.position.z, 5.5) || randomReach(np.position.x, np.position.z, 3.2); }
+      else { G.npc.want = typeof distMap[d.intent] === 'number' ? distMap[d.intent] : null; G.npc.target = null; }
+      if (d.memory_update) { G.memory.push(d.memory_update); if (G.memory.length > 20) G.memory.shift(); }
+      if (d.internal_thought) { G.thought = d.internal_thought; addLog(`心想：「${d.internal_thought}」`); }
+      if (isMeaningful(d.speech)) {
+        npcSay(d.speech); G.npcSaid.push(d.speech); if (G.npcSaid.length > 8) G.npcSaid.shift();
+        addLog(`${NP_NAME} 说：「${d.speech}」`); G.npcLast = d.speech;
+      }
+      if (isMeaningful(d.mutter)) {
+        npcMutter(d.mutter); G.npcSaid.push(d.mutter); if (G.npcSaid.length > 8) G.npcSaid.shift();
+        addLog(`${NP_NAME} 自言自语：「${d.mutter}」`);
+      }
+      if (d.action) {
+        G.npc.action = d.action;
+        addLog(`${NP_NAME} *${d.action}*`);
+      }
+      addLog(`（直觉：${d.intent || 'hold'}）`);
+    }
+
+    // ---------- NPC 的移动 / 反射（3D 版） ----------
+    function updateNpcGame(dt) {
+      const px = pl.position.x, pz = pl.position.z;
+      let nx = np.position.x, nz = np.position.z;
+      const dx = px - nx, dz = pz - nz;
+      const dist = Math.hypot(dx, dz) || 0.001;
+      const ux = dx / dist, uz = dz / dist;
+      const pm = playerMove;
+      const approach = pm.speed ? -(pm.mx * ux + pm.mz * uz) * pm.speed : 0;
+      const rushing = pm.running && approach > 2.4;
+      const gap = G.npc.mode === 'retreat' ? 1.5 : 1.25;
+      const emergency = dist < gap || (rushing && dist < 3.4);
+      if (emergency) {
+        if (G.npc.mode !== 'retreat') { addLog(`${NP_NAME} 后退了一步`); triggerCog('npc_retreat'); }
+        G.npc.mode = 'retreat';
+        np.rotation.y = Math.atan2(ux, uz);
+      } else if (G.npc.focus === 'player') {
+        if (G.npc.mode !== 'watch') addLog(`${NP_NAME} 停下脚步，看着你`);
+        G.npc.mode = 'watch';
+        np.rotation.y = Math.atan2(ux, uz);
+      } else {
+        G.npc.mode = 'idle';
+        if (G.npc.target) {
+          const tx = G.npc.target.x - nx, tz = G.npc.target.z - nz;
+          const td = Math.hypot(tx, tz);
+          if (td > 0.35) np.rotation.y = Math.atan2(tx, tz);
+          else G.npc.target = null;
+        }
+      }
+      let vx = 0, vz = 0, sp = 0;
+      if (G.npc.mode === 'retreat') { sp = rushing ? 4.2 : 2.3; vx = -ux; vz = -uz; }
+      else if (G.npc.mode === 'watch' && G.npc.want != null) {
+        const diff = dist - G.npc.want;
+        if (Math.abs(diff) > 0.4) { sp = 1.4; const sg = diff > 0 ? 1 : -1; vx = ux * sg; vz = uz * sg; }
+      } else if (G.npc.mode === 'watch' && G.pending && G.pending.target) {
+        const tx = G.pending.target.x - nx, tz = G.pending.target.z - nz;
+        const td = Math.hypot(tx, tz);
+        if (td > 0.4) { sp = 1.5; vx = tx / td; vz = tz / td; np.rotation.y = Math.atan2(vx, vz); }
+      } else if (G.npc.mode === 'idle' && G.npc.target) {
+        const tx = G.npc.target.x - nx, tz = G.npc.target.z - nz;
+        const td = Math.hypot(tx, tz);
+        if (td > 0.4) { sp = 1.15; vx = tx / td; vz = tz / td; }
+      }
+      npcAnimMoving = false;
+      if (sp > 0) {
+        const mx2 = vx * sp * dt, mz2 = vz * sp * dt;
+        if (!blocked3(nx + mx2, nz + mz2)) { nx += mx2; nz += mz2; npcAnimMoving = true; }
+        else if (!blocked3(nx + mx2, nz)) { nx += mx2; npcAnimMoving = true; }
+        else if (!blocked3(nx, nz + mz2)) { nz += mz2; npcAnimMoving = true; }
+        np.position.x = nx; np.position.z = nz; np.position.y = terrainY(nx, nz);
+      }
+      if (G.dialogue) G.npc.mode = 'watch';
+    }
+
+    // ---------- 对话 ----------
+    function setOptions(opts) {
+      G.options = opts || [];
+      optBtns.forEach((b, i) => {
+        const t = G.options[i];
+        b.hidden = !t;
+        if (t) b.textContent = t;
+      });
+    }
+    function setPrompt(text) { dlgPromptEl.innerHTML = text; }
+    async function openDialogue() {
+      if (G.dialogue) return;
+      if (!nearNpc()) return;
+      if (!LLM) { addLog('LLM 不可用：请检查 js/llm-config.js'); return; }
+      G.dialogue = true; G.history = []; G.options = [];
+      dlgEl.hidden = false; dlgPlayerEl.textContent = '';
+      G.npc.focus = 'player'; G.npc.target = null; G.npc.want = null; G.npc.mode = 'watch';
+      G.npc.activity = '在和你说话';
+      addLog('开始交谈');
+      setPrompt(`${NP_NAME} 看向你，等你开口……`);
+      try {
+        const opts = await LLM.openingOptions({
+          summary: perceive(), knowledge: G.knowledge, facts: G.facts, npcLast: G.npcLast,
+          recentDialogue: G.recentDialogue.slice(-6),
+        });
+        if (!G.dialogue) return;
+        setOptions(opts);
+        setPrompt('你想说什么？');
+        if (DBG.has('pick') && opts[0]) setTimeout(() => { if (G.dialogue && G.options[0]) sendLine(G.options[0]); }, 400);
+      } catch (err) { npcMetaSay(err); closeDialogue('出错'); }
+    }
+    async function sendLine(text) {
+      if (!G.dialogue || G.busy) return;
+      G.busy = true;
+      setOptions([]);
+      dlgPlayerEl.textContent = '你说：「' + text + '」';
+      setPrompt(`${NP_NAME} 在想……`);
+      try {
+        const d = await LLM.dialogueTurn(G.history, text, G.facts);
+        G.history.push({ role: 'player', content: text });
+        const npcSpeech = (d.npc && d.npc.speech) || '';
+        const thought = (d.npc && d.npc.internal_thought) || '';
+        const memory = (d.npc && d.npc.memory_update) || '';
+        const opts = d.player_options || [];
+        const endConv = d.end_conversation === true;
+        const nextAction = (d.next_action || '').trim();
+        const newFacts = Array.isArray(d.new_facts) ? d.new_facts : [];
+        for (const f of newFacts) if (f && !G.facts.includes(f)) G.facts.push(f);
+        if (memory) { G.memory.push(memory); if (G.memory.length > 20) G.memory.shift(); }
+        if (thought) { G.thought = thought; addLog(`心想：「${thought}」`); }
+        G.history.push({ role: 'npc', content: npcSpeech });
+        if (isMeaningful(npcSpeech)) {
+          if (!G.knowledge.includes(npcSpeech)) G.knowledge.push(npcSpeech);
+          if (G.knowledge.length > 12) G.knowledge.shift();
+          G.recentDialogue.push(`玩家：「${text}」`);
+          G.recentDialogue.push(`你：「${npcSpeech}」`);
+          if (G.recentDialogue.length > 6) G.recentDialogue.splice(0, G.recentDialogue.length - 6);
+          npcSay(npcSpeech);
+          G.npcLast = npcSpeech;
+          addLog(`${NP_NAME} 说：「${npcSpeech}」`);
+        }
+        if (!G.dialogue) return;
+        if (endConv) {
+          if (nextAction) { addLog('你们约定：' + nextAction); setPrompt(`（你们约定：${escHtml(nextAction)}）`); }
+          else setPrompt('（这次对话就到这里）');
+          setTimeout(() => {
+            if (G.dialogue) closeDialogue('话题结束');
+            if (nextAction) startPending(nextAction);
+          }, isMeaningful(npcSpeech) ? 3000 : 1200);
+        } else {
+          setOptions(opts);
+          setPrompt(npcSpeech ? `「${escHtml(npcSpeech)}」` : `${NP_NAME} 看着你，等你说话`);
+        }
+      } catch (err) { npcMetaSay(err); closeDialogue('出错'); }
+      finally { G.busy = false; }
+    }
+    function closeDialogue(reason) {
+      if (!G.dialogue) return;
+      G.dialogue = false; G.history = []; G.options = [];
+      dlgEl.hidden = true;
+      optBtns.forEach(b => { b.hidden = true; });
+      G.lastCog = gNow() + 1500;
+      G.npc.activity = '在空地里站着';
+      addLog('结束交谈' + (reason ? `（${reason}）` : ''));
+    }
+
+    // ---------- 共同行动（调查/探索） ----------
+    function startPending(action) {
+      const target = /船|破船|船骸|船舱/.test(action) ? { x: 1.5, z: 10.6 } : null;
+      G.pending = { action, target };
+      if (target) { G.npc.focus = 'self'; G.npc.target = null; G.npc.want = null; }
+      else resolveActionNow(action);
+    }
+    async function resolveActionNow(action) {
+      addLog(`你们开始：${action}`);
+      try {
+        const res = await LLM.resolveAction(action, { facts: G.facts, recentDialogue: G.recentDialogue.slice(-6) });
+        for (const f of (res.new_facts || [])) if (f && !G.facts.includes(f)) G.facts.push(f);
+        const at = G.pending && G.pending.target ? G.pending.target : { x: np.position.x, z: np.position.z };
+        for (const it of (res.found_items || [])) if (it && it.name) spawnItem(it.name, it.color, at.x, at.z);
+        if (res.narrative) addLog('结果：' + res.narrative);
+        const line = res.npc_speech || '';
+        if (isMeaningful(line)) { npcSay(line); addLog(`${NP_NAME} 说：「${line}」`); }
+      } catch (err) { npcMetaSay(err); }
+      finally { G.pending = null; G.npc.focus = 'player'; }
+    }
+
+    // ---------- 交互 ----------
+    function pickUp(it) {
+      const i = groundItems.indexOf(it);
+      if (i >= 0) groundItems.splice(i, 1);
+      it.mesh.visible = false;
+      G.item = it;
+      setHeld();
+      addEvent('pickup', { item: it.name });
+      addLog(`捡起了「${it.name}」`);
+      G.lastActivity = gNow();
+      triggerCog('pickup');
+    }
+    function dropHeld() {
+      const it = G.item;
+      if (!it) return;
+      G.item = null; setHeld();
+      const x = pl.position.x + Math.sin(pl.rotation.y) * 0.6;
+      const z = pl.position.z + Math.cos(pl.rotation.y) * 0.6;
+      it.x = x; it.z = z;
+      it.mesh.position.set(x, terrainY(x, z) + 0.16, z);
+      it.mesh.visible = true;
+      groundItems.push(it);
+      addEvent('drop', { item: it.name });
+      addLog(`放下了「${it.name}」`);
+    }
+    function giveItem() {
+      const it = G.item;
+      if (!it) return;
+      G.item = null; setHeld();
+      G.received.push(it);
+      addEvent('give', { item: it.name });
+      addLog(`把「${it.name}」递给了 ${NP_NAME}`);
+      G.lastActivity = gNow();
+      triggerCog('give');
+    }
+    function doInteract() {
+      if (G.dialogue) return;
+      if (G.item) { if (nearNpc()) giveItem(); else dropHeld(); return; }
+      const it = nearItem();
+      if (it) pickUp(it);
+    }
+    function doTalk() { if (!G.dialogue) openDialogue(); }
+    function doDrop() { if (!G.dialogue) dropHeld(); }
+
+    function updateHint() {
+      if (G.dialogue) { actBtn.style.display = 'none'; gActFn = null; return; }
+      let txt = '', fn = null;
+      if (G.item && nearNpc()) { txt = `E 递出「${G.item.name}」`; fn = doInteract; }
+      else if (G.item) { txt = `Q 放下「${G.item.name}」`; fn = doDrop; }
+      else {
+        const it = nearItem();
+        if (it) { txt = `E 捡起「${it.name}」`; fn = doInteract; }
+        else if (nearNpc()) { txt = `T 搭话`; fn = doTalk; }
+      }
+      gActFn = fn;
+      if (txt) { actBtn.textContent = txt; actBtn.style.display = 'block'; }
+      else actBtn.style.display = 'none';
+    }
+    actBtn.addEventListener('click', () => { if (gActFn) gActFn(); });
+    if (DBG.has('talk')) setTimeout(() => { openDialogue(); }, 2500);
+    optBtns.forEach((b, i) => b.addEventListener('click', () => {
+      if (!G.dialogue || G.busy) return;
+      const text = G.options[i];
+      if (text) sendLine(text);
+    }));
+    dlgCloseBtn.addEventListener('click', () => closeDialogue('玩家结束'));
+    logBtn.addEventListener('click', () => {
+      logPanel.hidden = !logPanel.hidden;
+      logBtn.classList.remove('news');
+    });
+    thinkBtn.addEventListener('click', () => {
+      G.cogOn = !G.cogOn;
+      thinkBtn.textContent = '思考：' + (G.cogOn ? '开' : '关');
+      addLog(G.cogOn ? '思考已开启' : '思考已关闭');
+      if (G.cogOn) G.lastActivity = gNow();
+    });
+    addEventListener('keydown', e => {
+      const k = e.key.toLowerCase();
+      if (k === 'escape' && G.dialogue) { closeDialogue('按 Esc'); return; }
+      if (G.dialogue) return;
+      if (k === 't') doTalk();
+      if (k === 'e') doInteract();
+      if (k === 'q') doDrop();
+    });
+
+    // ---------- 每帧驱动 ----------
+    const gV3 = new THREE.Vector3();
+    function updateBubbles() {
+      const now = gNow();
+      const showSpeech = G.npc.speech && now < G.npc.speechUntil;
+      const showMutter = G.npc.mutter && now < G.npc.mutterUntil;
+      if (showSpeech || showMutter) {
+        gV3.set(np.position.x, np.position.y + 2.05, np.position.z).project(camera);
+        const sx = (gV3.x * 0.5 + 0.5) * innerWidth;
+        const sy = (-gV3.y * 0.5 + 0.5) * innerHeight;
+        speechEl.style.display = showSpeech ? 'block' : 'none';
+        if (showSpeech) { speechEl.textContent = G.npc.speech; speechEl.style.left = sx + 'px'; speechEl.style.top = (sy - (showMutter ? 40 : 0)) + 'px'; }
+        mutterEl.style.display = showMutter ? 'block' : 'none';
+        if (showMutter) { mutterEl.textContent = G.npc.mutter; mutterEl.style.left = sx + 'px'; mutterEl.style.top = sy + 'px'; }
+      } else { speechEl.style.display = 'none'; mutterEl.style.display = 'none'; }
+      if (G.thought) { thoughtEl.textContent = '💭 ' + G.thought; thoughtEl.classList.add('on'); }
+      else thoughtEl.classList.remove('on');
+    }
+    function updateGame(dt, t) {
+      G.t = t;
+      const inW = waterYAt(pl.position.x, pl.position.z, t) - terrainY(pl.position.x, pl.position.z) > 0.03;
+      if (inW !== G.wasInWater) {
+        G.wasInWater = inW;
+        addEvent(inW ? 'water_in' : 'water_out');
+        triggerCog('water');
+      }
+      if (playerMove.moving) G.lastActivity = gNow();
+      updateNpcGame(dt);
+      if (G.dialogue && npDist() > 4.8) closeDialogue('走远');
+      if (G.pending && G.pending.target) {
+        const pd = Math.hypot(np.position.x - G.pending.target.x, np.position.z - G.pending.target.z);
+        if (pd < 1.7) { const a = G.pending.action; resolveActionNow(a); }
+      }
+      if (!G.dialogue && !G.pending && G.cogOn && !G.cogBusy && G.lastActivity && gNow() - G.lastActivity <= IDLE_TIMEOUT && gNow() - G.lastCog >= COG_INTERVAL) {
+        triggerCog('timer');
+      }
+      updateHint();
+      updateBubbles();
+      animateChar(nc, npcAnimMoving, t, 1.7, terrainY(np.position.x, np.position.z));
+    }
+
     function update(dt, t) {
       let mx = 0, mz = 0;
       if (keys['w'] || keys['arrowup']) mz -= 1;
@@ -1375,19 +2009,21 @@
       const moving = !!(mx || mz);
       if (moving) {
         const l = Math.hypot(mx, mz); mx /= l; mz /= l;
-        pl.position.x += mx * SPEED * dt; pl.position.z += mz * SPEED * dt;
+        const runK = !!keys['shift'];
+        const spd = runK ? SPEED * 1.75 : SPEED;
+        pl.position.x += mx * spd * dt; pl.position.z += mz * spd * dt;
         const th = Math.atan2(pl.position.z, pl.position.x);
         const R = islandR(th) - 0.7;
         const r = Math.hypot(pl.position.x, pl.position.z);
         if (r > R) { pl.position.x *= R / r; pl.position.z *= R / r; }
         pl.rotation.y = Math.atan2(mx, mz);
+        playerMove.mx = mx; playerMove.mz = mz; playerMove.speed = spd; playerMove.running = runK; playerMove.moving = true;
+      } else {
+        playerMove.moving = false; playerMove.running = false; playerMove.speed = 0; playerMove.mx = 0; playerMove.mz = 0;
       }
       animateChar(pc, moving, t, 0, terrainY(pl.position.x, pl.position.z));
       aoPl.position.set(pl.position.x, terrainY(pl.position.x, pl.position.z) + 0.05, pl.position.z);
       aoNp.position.set(np.position.x, terrainY(np.position.x, np.position.z) + 0.05, np.position.z);
-      // NPC 缓慢转身 + 待机
-      np.rotation.y = Math.PI + Math.sin(t * 0.5) * 0.35;
-      animateChar(nc, false, t, 1.7, terrainY(np.position.x, np.position.z));
 
       for (const b of birds) {
         const u = b.userData, a = u.a0 + t * u.sp;
@@ -1452,7 +2088,7 @@
       }
       // ---------- 脚印：在沙子上走动时留下 ----------
       if (moving && !(waterYAt(pl.position.x, pl.position.z, t) - terrainY(pl.position.x, pl.position.z) > 0.03) && puddleAt(pl.position.x, pl.position.z) === null && !onGrass(pl.position.x, pl.position.z)) {
-        fpDist += SPEED * dt;
+        fpDist += playerMove.speed * dt;
         stepSndT -= dt;
         if (stepSndT <= 0) { stepSndT = 0.27 + Math.random() * 0.08; playStep(0.7 + Math.random() * 0.3); }
         if (fpDist > 0.40) {
@@ -1549,6 +2185,7 @@
       fill.target.position.set(camTarget.x, 0, camTarget.z);
       rim.position.set(camTarget.x - 4, 9, camTarget.z - 12);
       rim.target.position.set(camTarget.x, 0, camTarget.z);
+      updateGame(dt, t);
     }
 
     let last = performance.now(), t0 = 0;
