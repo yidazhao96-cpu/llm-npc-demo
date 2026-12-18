@@ -1285,11 +1285,6 @@
       const whiteBuf = makeAudioBuffer(AC, 4, false);
       aStepBuf = makeAudioBuffer(AC, 0.4, false);
       const mkLoop = (buf) => { const s = AC.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
-      // 低频浪体
-      const low = mkLoop(pinkBuf);
-      const lowLP = AC.createBiquadFilter(); lowLP.type = 'lowpass'; lowLP.frequency.value = 170; lowLP.Q.value = 0.6;
-      const lowG = AC.createGain(); lowG.gain.value = 0.0;
-      low.connect(lowLP); lowLP.connect(lowG); lowG.connect(aMaster);
       // 冲刷（中频水声，随涌浪变强）
       const wash = mkLoop(pinkBuf);
       const washBP = AC.createBiquadFilter(); washBP.type = 'bandpass'; washBP.frequency.value = 680; washBP.Q.value = 0.5;
@@ -1300,7 +1295,7 @@
       const hissHP = AC.createBiquadFilter(); hissHP.type = 'highpass'; hissHP.frequency.value = 2300; hissHP.Q.value = 0.4;
       const hissG = AC.createGain(); hissG.gain.value = 0.0;
       hiss.connect(hissHP); hissHP.connect(hissG); hissG.connect(aMaster);
-      aSurf = { lowG, washG, hissG, washBP };
+      aSurf = { washG, hissG, washBP };
       aOn = true;
       if (AC.state === 'suspended') AC.resume();
       aMaster.gain.setTargetAtTime(0.72, AC.currentTime, 0.4);
@@ -1337,7 +1332,6 @@
       const sw01 = 0.5 + 0.5 * Math.sin(t * 0.9 + th * 3.0);   // 与海水冲刷同相位
       const a = Math.pow(sw01, 1.6);
       const prox = 0.35 + 0.65 * r01;                          // 越靠岸越响
-      aSurf.lowG.gain.setTargetAtTime((0.26 + 0.14 * a) * prox, now, 0.30);
       aSurf.washG.gain.setTargetAtTime((0.09 + 0.48 * a) * prox, now, 0.22);
       aSurf.hissG.gain.setTargetAtTime((0.012 + 0.24 * a) * prox, now, 0.18);
       aSurf.washBP.frequency.setTargetAtTime(560 + 380 * a, now, 0.25);
