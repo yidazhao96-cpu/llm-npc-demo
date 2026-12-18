@@ -1303,12 +1303,30 @@
       aSurf = { lowG, washG, hissG, washBP };
       aOn = true;
       if (AC.state === 'suspended') AC.resume();
-      aMaster.gain.setTargetAtTime(0.85, AC.currentTime, 0.4);
+      aMaster.gain.setTargetAtTime(0.72, AC.currentTime, 0.4);
+    }
+    function iosUnlock() {
+      // iOS 的铃声静音开关会让 WebAudio 没声；用一个循环静音 <audio> 把音频会话切到 playback
+      try {
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
+        if (!window.__unlockAudio) {
+          const n = 1600, b = new Uint8Array(44 + n);
+          const w = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+          w(0, 'RIFF'); b[4] = 36 + n; b[5] = (36 + n) >> 8; w(8, 'WAVEfmt ');
+          b[16] = 16; b[20] = 1; b[22] = 1; b[24] = 0x40; b[25] = 0x1f; b[28] = 0x40; b[29] = 0x1f; b[32] = 1; b[34] = 8;
+          w(36, 'data'); b[40] = n; b[41] = n >> 8;
+          for (let i = 44; i < b.length; i++) b[i] = 128;
+          const el = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+          el.loop = true; el.volume = 0.001;
+          window.__unlockAudio = el;
+          el.play().catch(() => {});
+        }
+      } catch (e) {}
     }
     function toggleAudio() {
-      if (!AC) initAudio();
+      if (!AC) { iosUnlock(); initAudio(); }
       else if (aOn) { aOn = false; aMaster.gain.setTargetAtTime(0, AC.currentTime, 0.1); }
-      else { aOn = true; if (AC.state === 'suspended') AC.resume(); aMaster.gain.setTargetAtTime(0.85, AC.currentTime, 0.2); }
+      else { iosUnlock(); aOn = true; if (AC.state === 'suspended') AC.resume(); aMaster.gain.setTargetAtTime(0.72, AC.currentTime, 0.2); }
       sndBtn.textContent = '声音：' + (aOn ? '开' : '关');
     }
     sndBtn.addEventListener('click', toggleAudio);
@@ -1319,27 +1337,27 @@
       const sw01 = 0.5 + 0.5 * Math.sin(t * 0.9 + th * 3.0);   // 与海水冲刷同相位
       const a = Math.pow(sw01, 1.6);
       const prox = 0.35 + 0.65 * r01;                          // 越靠岸越响
-      aSurf.lowG.gain.setTargetAtTime((0.30 + 0.16 * a) * prox, now, 0.30);
-      aSurf.washG.gain.setTargetAtTime((0.10 + 0.55 * a) * prox, now, 0.22);
-      aSurf.hissG.gain.setTargetAtTime((0.015 + 0.30 * a) * prox, now, 0.18);
+      aSurf.lowG.gain.setTargetAtTime((0.26 + 0.14 * a) * prox, now, 0.30);
+      aSurf.washG.gain.setTargetAtTime((0.09 + 0.48 * a) * prox, now, 0.22);
+      aSurf.hissG.gain.setTargetAtTime((0.012 + 0.24 * a) * prox, now, 0.18);
       aSurf.washBP.frequency.setTargetAtTime(560 + 380 * a, now, 0.25);
     }
     function playStep(vol) {
       if (!aOn || !AC || !aStepBuf) return;
       const t = AC.currentTime;
       const src = AC.createBufferSource(); src.buffer = aStepBuf;
-      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 800 + Math.random() * 700; bp.Q.value = 0.9;
+      const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1000 + Math.random() * 900; bp.Q.value = 0.9;
       const g = AC.createGain();
       const dur = 0.09 + Math.random() * 0.05;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.5 * vol, t + 0.008);
+      g.gain.linearRampToValueAtTime(0.30 * vol, t + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
       src.connect(bp); bp.connect(g); g.connect(aMaster);
       src.start(t, Math.random() * 0.2, dur + 0.04);
       const o = AC.createOscillator(); o.type = 'sine';
-      o.frequency.setValueAtTime(110 + Math.random() * 30, t);
-      o.frequency.exponentialRampToValueAtTime(55, t + 0.07);
-      const og = AC.createGain(); og.gain.setValueAtTime(0.22 * vol, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 0.08);
+      o.frequency.setValueAtTime(150 + Math.random() * 30, t);
+      o.frequency.exponentialRampToValueAtTime(90, t + 0.05);
+      const og = AC.createGain(); og.gain.setValueAtTime(0.045 * vol, t); og.gain.exponentialRampToValueAtTime(0.0008, t + 0.08);
       o.connect(og); og.connect(aMaster); o.start(t); o.stop(t + 0.09);
     }
 
