@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLM NPC Demo — Phase 0</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <div id="game-wrap">
+      <canvas id="game" width="768" height="480"></canvas>
+      <div id="dialogue" class="dialogue" hidden>
+        <div id="dialogue-prompt" class="dialogue-prompt"></div>
+        <div id="dialogue-options" class="dialogue-options">
+          <button class="opt" type="button" hidden></button>
+          <button class="opt" type="button" hidden></button>
+          <button class="opt" type="button" hidden></button>
+        </div>
+      </div>
+    </div>
+    <aside id="sidebar">
+      <h1>LLM NPC Demo <span class="phase">Phase 3 · 表达层</span></h1>
+      <p class="controls">WASD / 方向键 移动 · Shift 跑 · E 捡/给 · Q 放下 · T 搭话 · Esc 结束对话</p>
+      <p id="status" class="status"></p>
+      <p id="npc-thought" class="thought"></p>
+      <div class="log-head">
+        <span>会话日志</span>
+        <div class="log-actions">
+          <button id="toggle-cog" type="button">思考：开</button>
+          <button id="toggle-overlay" type="button">感知</button>
+          <button id="test-llm" type="button">测试 LLM</button>
+          <button id="download" type="button">下载 JSON</button>
+        </div>
+      </div>
+      <pre id="overlay" class="overlay" hidden></pre>
+      <div id="log" role="log"></div>
+    </aside>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Sprite 预览</title>
+  <style>
+    body { background: #1e1c1a; color: #dcd7c8; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin: 0; padding: 20px; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .note { font-size: 12px; color: #9a9588; margin: 0 0 12px; }
+    canvas { background: #2d2a26; border: 1px solid #444; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>像素 Sprite 预览（来自 js/sprites.js）</h1>
+  <p class="note">物体 24×24；角色为 5 向（右/右上/右下由镜像生成）；tile 16×16 平铺。</p>
+  <canvas id="c"></canvas>
+  <script type="module">
+    import { SPRITES, PALETTE, drawSprite } from './js/sprites.js';
+    const c = document.getElementById('c');
+    const ctx = c.getContext('2d');
+    const names = Object.keys(SPRITES);
+    const scale = 5;
+    const cell = 24 * scale;
+    const gap = 48;
+    const cols = 5;
+    const rows = Math.ceil(names.length / cols);
+    c.width = cols * (cell + gap) + gap;
+    c.height = rows * (cell + gap + 26) + gap + 70;
+
+    names.forEach((name, i) => {
+      const g = SPRITES[name];
+      const w = g[0].length * scale;
+      const cx = gap + (i % cols) * (cell + gap) + cell / 2;
+      const cy = gap + Math.floor(i / cols) * (cell + gap + 26) + cell / 2;
+      ctx.fillStyle = '#3a362f';
+      ctx.fillRect(cx - w / 2, cy - w / 2, w, w);
+      drawSprite(ctx, name, cx, cy, w);
+      ctx.fillStyle = '#dcd7c8';
+      ctx.font = '12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(name, cx, cy + w / 2 + 16);
+    });
+
+    const py = rows * (cell + gap + 26) + gap;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#dcd7c8';
+    ctx.fillText('调色板', gap, py);
+    Object.keys(PALETTE).forEach((k, i) => {
+      const x = gap + i * 40;
+      ctx.fillStyle = PALETTE[k];
+      ctx.fillRect(x, py + 16, 26, 26);
+      ctx.strokeStyle = '#555';
+      ctx.strokeRect(x, py + 16, 26, 26);
+      ctx.fillStyle = '#dcd7c8';
+      ctx.fillText(k, x + 6, py + 58);
+    });
+  </script>
+</body>
+</html>

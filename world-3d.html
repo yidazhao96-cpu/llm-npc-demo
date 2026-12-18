@@ -1,0 +1,1353 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>3D 验证场景 · 无人岛</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; touch-action: none; -webkit-user-select: none; user-select: none; }
+    canvas { display: block; }
+    #hud { position: fixed; left: 16px; bottom: 14px; color: #f4efe2; font: 13px ui-monospace, monospace;
+           background: rgba(20,24,28,.55); padding: 6px 12px; border-radius: 8px; backdrop-filter: blur(4px); }
+    #err { position: fixed; left: 16px; top: 14px; color: #ffb4a8; font: 13px ui-monospace, monospace; white-space: pre-wrap; }
+    #vignette { position: fixed; inset: 0; pointer-events: none;
+                background: radial-gradient(ellipse at center, rgba(0,0,0,0) 60%, rgba(0,0,0,0.18) 100%); }
+    #pix { position: fixed; right: 16px; top: 14px; z-index: 10; display: flex; align-items: center; gap: 10px; }
+    #pix button { color: #f4efe2; font: 13px ui-monospace, monospace; background: rgba(20,24,28,.55);
+      border: 1px solid rgba(244,239,226,.25); padding: 6px 12px; border-radius: 8px; cursor: pointer;
+      backdrop-filter: blur(4px); }
+    #pix button:hover { background: rgba(20,24,28,.75); }
+    #pixLabel { color: #f4efe2; font: 13px ui-monospace, monospace; display: flex; align-items: center; gap: 6px;
+      background: rgba(20,24,28,.55); border: 1px solid rgba(244,239,226,.25); padding: 4px 10px; border-radius: 8px;
+      backdrop-filter: blur(4px); }
+    #pixSize { width: 110px; accent-color: #e8d9a8; }
+    #pixVal { min-width: 30px; text-align: right; }
+    #stick { display: none; position: fixed; left: 24px; bottom: 28px; width: 128px; height: 128px; border-radius: 50%;
+      background: rgba(20,24,28,.35); border: 1px solid rgba(244,239,226,.25); z-index: 10; touch-action: none;
+      backdrop-filter: blur(2px); }
+    #stickKnob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+      border-radius: 50%; background: rgba(244,239,226,.55); box-shadow: 0 2px 6px rgba(0,0,0,.3); pointer-events: none; }
+    @media (pointer: coarse), (max-width: 760px) {
+      #stick { display: block; }
+      #hud { left: 50%; transform: translateX(-50%); bottom: 10px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">WASD 移动 · 俯视跟随相机 · P 开关像素滤镜 · [ ] 调像素大小</div>
+  <div id="stick"><div id="stickKnob"></div></div>
+  <div id="pix">
+    <button id="pixBtn">像素滤镜：开</button>
+    <label id="pixLabel">像素 <input id="pixSize" type="range" min="1" max="8" step="1" value="2"><span id="pixVal">2px</span></label>
+  </div>
+  <div id="err"></div>
+  <div id="vignette"></div>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+    const errEl = document.getElementById('err');
+    window.addEventListener('error', e => { errEl.textContent = 'ERR: ' + e.message; });
+    const DBG = new URLSearchParams(location.search);   // ?nocaus=1 / ?nodof=1 / ?noband=1 / ?noedge=1 / ?nofoam=1
+
+    // ---------- 渲染器 ----------
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.97;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const SKY = new THREE.Color(0xb9dbe8);
+    scene.background = (() => {
+      const cv = document.createElement('canvas'); cv.width = 8; cv.height = 256;
+      const x = cv.getContext('2d');
+      const g = x.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, '#4f92c4'); g.addColorStop(0.50, '#9ccbe0'); g.addColorStop(0.82, '#e7ecdf'); g.addColorStop(1, '#f3e4c6');
+      x.fillStyle = g; x.fillRect(0, 0, 8, 256);
+      const img = x.getImageData(0, 0, 8, 256), dd = img.data;
+      for (let i = 0; i < dd.length; i += 4) {
+        const n = (Math.random() - 0.5) * 3;
+        dd[i] = Math.min(255, Math.max(0, dd[i] + n));
+        dd[i+1] = Math.min(255, Math.max(0, dd[i+1] + n));
+        dd[i+2] = Math.min(255, Math.max(0, dd[i+2] + n));
+      }
+      x.putImageData(img, 0, 0);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    scene.fog = new THREE.Fog(0xe4ece6, 30, 76);
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 260);
+
+    // ---------- 后期：bloom 柔光（旷野之息那种高光泛光） ----------
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bokeh = new BokehPass(scene, camera, { focus: 15, aperture: 0.00008, maxblur: 0.0015 });
+    if (DBG.has('nodof')) bokeh.enabled = false;
+    composer.addPass(bokeh);
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.14, 0.45, 2.0));
+
+    // ---------- 像素化滤镜（细腻像素感，可开关） ----------
+    const PixelShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uRes: { value: new THREE.Vector2(1, 1) },
+        uPixel: { value: 2 },
+      },
+      vertexShader: `varying vec2 vUv;
+        void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uRes;
+        uniform float uPixel;
+        varying vec2 vUv;
+        void main(){
+          float px = max(1.0, uPixel);
+          vec2 cells = max(vec2(1.0), uRes / px);
+          vec2 cell = floor(vUv * cells);
+          vec2 uv = (cell * px + 0.5) / uRes;
+          gl_FragColor = texture2D(tDiffuse, uv);
+        }
+      `,
+    };
+    const pixelPass = new ShaderPass(PixelShader);
+    const pixelState = { on: true, size: 2 };
+    const pixBtn = document.getElementById('pixBtn');
+    const pixSize = document.getElementById('pixSize');
+    const pixVal = document.getElementById('pixVal');
+    pixSize.addEventListener('input', () => {
+      pixelState.size = Math.max(1, Math.min(8, Number(pixSize.value) || 2));
+      syncPixel();
+    });
+    function syncPixel() {
+      const dpr = renderer.getPixelRatio();
+      pixelPass.uniforms.uPixel.value = Math.max(1, Math.round(pixelState.size * dpr));
+      pixelPass.uniforms.uRes.value.set(renderer.domElement.width, renderer.domElement.height);
+      pixelPass.enabled = pixelState.on;
+      pixBtn.textContent = `像素滤镜：${pixelState.on ? '开' : '关'}`;
+      pixSize.value = String(pixelState.size);
+      pixVal.textContent = pixelState.size + 'px';
+      pixSize.disabled = !pixelState.on;
+    }
+    pixBtn.addEventListener('click', () => { pixelState.on = !pixelState.on; syncPixel(); });
+    addEventListener('keydown', e => {
+      const k = e.key.toLowerCase();
+      if (k === 'p') { pixelState.on = !pixelState.on; syncPixel(); }
+      if (k === '[' || k === ']') {
+        pixelState.size = Math.max(1, Math.min(8, pixelState.size + (k === ']' ? 1 : -1)));
+        syncPixel();
+      }
+    });
+    // ---------- 调色：高光偏暖、阴影偏冷 + 轻微提饱和 ----------
+    const GradeShader = {
+      uniforms: { tDiffuse: { value: null }, uSat: { value: 1.06 } },
+      vertexShader: `varying vec2 vUv;
+        void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float uSat;
+        varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(tDiffuse, vUv);
+          float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          c.rgb += vec3(-0.010, 0.006, 0.024) * (1.0 - smoothstep(0.0, 0.32, l));   // 阴影偏冷
+          c.rgb += vec3(0.022, 0.010, -0.008) * smoothstep(0.35, 0.85, l);           // 高光偏暖
+          c.rgb = mix(vec3(l), c.rgb, uSat);
+          gl_FragColor = vec4(max(c.rgb, 0.0), c.a);
+        }
+      `,
+    };
+    const gradePass = new ShaderPass(GradeShader);
+    composer.addPass(gradePass);
+    composer.addPass(pixelPass);
+    composer.addPass(new OutputPass());
+    syncPixel();
+
+    // ---------- 二分化（cel）光照渐变图：暗 / 极窄过渡 / 亮 ----------
+    const gradMap = (() => {
+      const N = 32, data = new Uint8Array(N * 4);
+      for (let i = 0; i < N; i++) {
+        const u = i / (N - 1);
+        let v;
+        if (u < 0.485) v = 0.60;
+        else if (u < 0.515) v = 0.60 + ((u - 0.485) / 0.03) * 0.40;
+        else v = 1.0;
+        const b = Math.round(v * 255);
+        data[i*4] = b; data[i*4+1] = b; data[i*4+2] = b; data[i*4+3] = 255;
+      }
+      const t = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
+      t.magFilter = t.minFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      return t;
+    })();
+
+    // 叶子专用二分图：阈值抬高，让 V 型两面落在明暗分界两侧（由法线光照决定，而不是分色）
+    const leafGrad = (() => {
+      const N = 32, data = new Uint8Array(N * 4);
+      for (let i = 0; i < N; i++) {
+        const u = i / (N - 1);
+        let v;
+        if (u < 0.84) v = 0.60;
+        else if (u < 0.87) v = 0.60 + ((u - 0.84) / 0.03) * 0.40;
+        else v = 1.0;
+        const b = Math.round(v * 255);
+        data[i*4] = b; data[i*4+1] = b; data[i*4+2] = b; data[i*4+3] = 255;
+      }
+      const t = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
+      t.magFilter = t.minFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      return t;
+    })();
+
+    // ---------- 光照：冷环境 + 暖主光 ----------
+    scene.add(new THREE.AmbientLight(0x9fb2d6, 0.85));
+    scene.add(new THREE.HemisphereLight(0xbcd4f2, 0xe8d2a6, 0.55));
+    const sun = new THREE.DirectionalLight(0xfff0cc, 2.0);
+    sun.position.set(9, 17, 7);
+    // 冷色补光：从主光反方向来，只给阴影一点点蓝（不投影）
+    const fill = new THREE.DirectionalLight(0x8fb4f0, 0.45);
+    fill.position.set(-9, 7, -7);
+    scene.add(fill, fill.target);
+    // 轮廓冷光：从背后一点蓝白，勾出剪影
+    const rim = new THREE.DirectionalLight(0xa8c8ff, 0.35);
+    rim.position.set(-4, 9, -12);
+    scene.add(rim, rim.target);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 45;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.radius = 4;
+    scene.add(sun, sun.target);
+
+    // （镜面高光已关闭：模型多为球形，高光观感一般；棕榈叶适合哑光）
+    function addHi(m) { return m; }
+    const mat = (c) => addHi(new THREE.MeshToonMaterial({ color: c, gradientMap: gradMap }));
+    const rnd = (() => { let s = 20261217; return () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
+    // 岛形：极坐标不规则轮廓（岬角/海湾）+ 中央缓坡
+    const islandR = (th) => 12.0 + 1.4 * Math.sin(th + 0.4) + 0.95 * Math.sin(2 * th + 1.8) + 0.65 * Math.sin(3 * th + 3.6) + 0.35 * Math.sin(5 * th + 0.9);
+    const terrainY = (x, z) => {
+      const r = Math.hypot(x, z), th = Math.atan2(z, x);
+      const R = islandR(th), t = r / R;
+      if (t >= 1.06) return -0.42 - (t - 1.06) * 1.6;   // 海床继续下坡
+      const mound = 0.72 * Math.pow(Math.cos(Math.min(t, 1) * Math.PI / 2), 1.5);
+      const beach = -0.42 * Math.pow(Math.max(0, (t - 0.78) / 0.28), 1.6);
+      return mound + beach;
+    };
+
+    // ---------- 程序化贴图 ----------
+    function canvasTex(draw, size = 128, repX = 1, repY = 1) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = size;
+      draw(cv.getContext('2d'), size);
+      const t = new THREE.CanvasTexture(cv);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(repX, repY);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const sandTex = canvasTex((x, s) => {
+      x.fillStyle = '#ceb886'; x.fillRect(0, 0, s, s);
+      for (let i = 0; i < 2600; i++) {
+        const a = Math.random() * s, b = Math.random() * s;
+        x.fillStyle = Math.random() < 0.5 ? 'rgba(176,146,88,0.34)' : 'rgba(240,224,176,0.42)';
+        const r = 0.6 + Math.random() * 1.6;
+        x.fillRect(a, b, r, r);
+      }
+      for (let i = 0; i < 60; i++) {
+        const a = Math.random() * s, b = Math.random() * s;
+        x.fillStyle = 'rgba(150,124,80,0.35)';
+        x.beginPath(); x.arc(a, b, 0.8 + Math.random() * 1.2, 0, 7); x.fill();
+      }
+    }, 128, 6, 6);
+    const waterTex = canvasTex((x, s) => {
+      x.fillStyle = '#47929f'; x.fillRect(0, 0, s, s);
+      for (let k = 0; k < 7; k++) {
+        x.strokeStyle = 'rgba(190,235,245,0.30)'; x.lineWidth = 1.6;
+        x.beginPath();
+        for (let px = 0; px <= s; px += 6) {
+          const yy = 12 + k * 18 + Math.sin(px * 0.12 + k * 1.7) * 3;
+          px === 0 ? x.moveTo(px, yy) : x.lineTo(px, yy);
+        }
+        x.stroke();
+      }
+    }, 128, 26, 26);
+
+    // ---------- 海：自定义着色器（可见波浪 + 深浅渐变 + 岸边浪花 + 透出沙底） ----------
+    const seaGeo = new THREE.PlaneGeometry(150, 150, 220, 220);
+    seaGeo.rotateX(-Math.PI / 2);
+    const seaMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uDeep: { value: new THREE.Color(0x2f7f96) },
+        uShallow: { value: new THREE.Color(0x7cc6c0) },
+        uFoam: { value: new THREE.Color(0xf1f6f0) },
+        uFog: { value: new THREE.Color(0xe4ece6) },
+        uFogNear: { value: 30 }, uFogFar: { value: 76 },
+      },
+      vertexShader: `
+        uniform float uTime;
+        varying vec3 vW;
+        varying float vWave;
+        varying float vAtt;
+        const float PI = 3.14159265;
+        float islandR(float th){ return 12.0 + 1.4*sin(th+0.4) + 0.95*sin(2.0*th+1.8) + 0.65*sin(3.0*th+3.6) + 0.35*sin(5.0*th+0.9); }
+        float terrain(float x, float z){
+          float r = length(vec2(x, z)), th = atan(z, x), R = islandR(th);
+          float t = r / R;
+          if (t < 1.06) {
+            float mound = 0.72 * pow(cos(min(t, 1.0) * PI * 0.5), 1.5);
+            float beach = -0.42 * pow(max(0.0, (t - 0.78) / 0.28), 1.6);
+            return mound + beach;
+          }
+          return -0.42 - (t - 1.06) * 1.6;
+        }
+        float waveH(vec2 p, float t){
+          return sin(p.x * 1.20 + t * 1.2) * 0.10
+               + sin(p.y * 1.05 - t * 1.0 + 1.7) * 0.08
+               + sin((p.x + p.y) * 1.90 + t * 1.9) * 0.04;
+        }
+        void main() {
+          vec3 p = position;
+          float sandY = terrain(p.x, p.z);
+          float depthBase = -0.12 - sandY;
+          float att = mix(0.40, 1.0, smoothstep(0.0, 0.95, depthBase));
+          float h = waveH(p.xz, uTime) * att;
+          p.y += h;
+          // 海水冲刷：近岸水面整体涨落，水线随之上/下沙滩
+          float swTh = atan(p.z, p.x);
+          float swash = 0.20 * (0.5 + 0.5 * sin(uTime * 0.9 + swTh * 3.0));
+          float swAtt = 1.0 - smoothstep(0.10, 0.70, depthBase);
+          p.y += swash * swAtt;
+          vW = (modelMatrix * vec4(p, 1.0)).xyz;
+          vWave = h;
+          vAtt = att;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uDeep, uShallow, uFoam, uFog;
+        uniform float uFogNear, uFogFar;
+        varying vec3 vW;
+        varying float vWave;
+        varying float vAtt;
+        const float PI = 3.14159265;
+        float waveH(vec2 p, float t){
+          return sin(p.x * 1.20 + t * 1.2) * 0.10
+               + sin(p.y * 1.05 - t * 1.0 + 1.7) * 0.08
+               + sin((p.x + p.y) * 1.90 + t * 1.9) * 0.04;
+        }
+        vec3 waveN(vec2 p, float t){
+          float dx = cos(p.x * 1.20 + t * 1.2) * 1.20 * 0.10
+                   + cos((p.x + p.y) * 1.90 + t * 1.9) * 1.90 * 0.04;
+          float dz = cos(p.y * 1.05 - t * 1.0 + 1.7) * 1.05 * 0.08
+                   + cos((p.x + p.y) * 1.90 + t * 1.9) * 1.90 * 0.04;
+          return normalize(vec3(-dx * vAtt, 1.0, -dz * vAtt));
+        }
+        float wh21(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.5); return fract(p.x * p.y); }
+        float wN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(wh21(i), wh21(i+vec2(1,0)), f.x), mix(wh21(i+vec2(0,1)), wh21(i+vec2(1,1)), f.x), f.y); }
+        float wFbm(vec2 p){ return wN(p)*0.6 + wN(p*2.1)*0.3 + wN(p*4.3)*0.1; }
+        vec2 hash22(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+        vec2 voro(vec2 x){
+          vec2 n = floor(x), f = fract(x);
+          float f1 = 8.0, f2 = 8.0;
+          for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+              vec2 g = vec2(float(i), float(j));
+              vec2 o = hash22(n + g);
+              vec2 r = g + o - f;
+              float d = dot(r, r);
+              if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }
+            }
+          }
+          return vec2(sqrt(f1), sqrt(f2) - sqrt(f1));
+        }
+        float islandR(float th){ return 12.0 + 1.4*sin(th+0.4) + 0.95*sin(2.0*th+1.8) + 0.65*sin(3.0*th+3.6) + 0.35*sin(5.0*th+0.9); }
+        float terrain(float x, float z){
+          float r = length(vec2(x, z)), th = atan(z, x), R = islandR(th);
+          float t = r / R;
+          if (t < 1.06) {
+            float mound = 0.72 * pow(cos(min(t, 1.0) * PI * 0.5), 1.5);
+            float beach = -0.42 * pow(max(0.0, (t - 0.78) / 0.28), 1.6);
+            return mound + beach;
+          }
+          return -0.42 - (t - 1.06) * 1.6;
+        }
+        void main(){
+          vec2 xz = vW.xz;
+          float sandY = terrain(xz.x, xz.y);
+          float depth = vW.y - sandY;
+          if (depth < -0.02) discard;
+          vec3 N = waveN(xz, uTime);
+          vec3 V = normalize(cameraPosition - vW);
+          vec3 sunDir = normalize(vec3(9.0, 17.0, 7.0));
+          float sh = 1.0 - smoothstep(0.0, 1.2, depth);
+          vec3 col = mix(uDeep, uShallow, sh);
+          float ndl = max(dot(N, sunDir), 0.0);
+          // 菲涅尔：掠射角泛一点天光（放在波带之前，避免和波带叠成"反光包暗影"）
+          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          col = mix(col, vec3(0.58, 0.76, 0.82), fres * 0.16);
+          // 浅滩波被压平后法线贴着阈值，二分会在整片浅滩上闪成"亮斑"；按波幅淡出二分
+          float band = smoothstep(0.79, 0.85, ndl);
+          band = mix(0.67, band, smoothstep(0.30, 0.85, vAtt));
+          col *= mix(0.70, 1.08, band);
+          // ---------- 泡沫：Voronoi 细胞图案（硬边、破碎、成团） ----------
+          // 水线处一条硬白线（泡沫前沿），紧贴真正的沙水交界
+          float edge = smoothstep(0.032, 0.016, depth);
+          col = mix(col, vec3(2.2), clamp(edge, 0.0, 1.0) * 0.95);
+          float f = smoothstep(uFogNear, uFogFar, length(vW - cameraPosition));
+          col = mix(col, uFog, f);
+          float alpha = mix(0.25, 1.0, smoothstep(0.0, 0.85, depth));
+          alpha = max(alpha, clamp(edge, 0.0, 1.0));
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    if (DBG.has('noband')) seaMat.fragmentShader = seaMat.fragmentShader.replace('col *= mix(0.74, 1.07, band);', '');
+    if (DBG.has('noedge')) seaMat.fragmentShader = seaMat.fragmentShader.replace('float edge = smoothstep(0.032, 0.016, depth);', 'float edge = 0.0;');
+    const sea = new THREE.Mesh(seaGeo, seaMat);
+    sea.position.y = -0.12;
+    scene.add(sea);
+
+    // 云影：缓慢飘过的柔和暗斑（只压暗它下面的东西）
+    const cloudMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: `varying vec3 vW;
+        void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform float uTime; varying vec3 vW;
+        float h21(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.5); return fract(p.x * p.y); }
+        float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+        float fb(vec2 p){ return n2(p)*0.6 + n2(p*2.1)*0.3 + n2(p*4.3)*0.1; }
+        void main(){
+          vec2 p = vW.xz * 0.042 + vec2(uTime * 0.010, uTime * 0.006);
+          float a = smoothstep(0.56, 0.86, fb(p)) * 0.10;
+          gl_FragColor = vec4(0.05, 0.07, 0.10, a);
+        }
+      `,
+    });
+    const cloud = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), cloudMat);
+    cloud.rotation.x = -Math.PI / 2; cloud.position.y = 3.0;
+    scene.add(cloud);
+    // 沙岛：程序化世界坐标噪声（非平铺贴图）+ 靠海湿沙渐变
+    const sandMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradMap });
+    sandMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = { value: 0 };
+      sandMat.userData.shader = sh;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSandWorld;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform float uTime;
+          varying vec3 vSandWorld;
+          float sHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+          float sNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+            float a=sHash(i), b=sHash(i+vec2(1,0)), c=sHash(i+vec2(0,1)), d=sHash(i+vec2(1,1));
+            return mix(mix(a,b,f.x), mix(c,d,f.x), f.y); }
+          float sFbm(vec2 p){ return sNoise(p)*0.62 + sNoise(p*2.07)*0.26 + sNoise(p*4.1)*0.12; }
+          vec2 sHash2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+          float sVoro(vec2 x){
+            vec2 n = floor(x), f = fract(x);
+            float f1 = 8.0, f2 = 8.0;
+            for (int j = -1; j <= 1; j++) {
+              for (int i = -1; i <= 1; i++) {
+                vec2 g = vec2(float(i), float(j));
+                vec2 o = sHash2(n + g);
+                vec2 r = g + o - f;
+                float d = dot(r, r);
+                if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }
+              }
+            }
+            return sqrt(f2) - sqrt(f1);
+          }
+        `)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float n = sFbm(vSandWorld.xz * 0.30);
+          vec3 sandHi = pow(vec3(0.935, 0.830, 0.575), vec3(2.2));
+          vec3 sandLo = pow(vec3(0.845, 0.735, 0.485), vec3(2.2));
+          diffuseColor.rgb *= mix(sandLo, sandHi, smoothstep(0.28, 0.80, n));
+          float th = atan(vSandWorld.z, vSandWorld.x);
+          float rIsl = 12.0 + 1.4*sin(th+0.4) + 0.95*sin(2.0*th+1.8) + 0.65*sin(3.0*th+3.6) + 0.35*sin(5.0*th+0.9);
+          float rr = length(vSandWorld.xz) / rIsl;
+          float hgt = vSandWorld.y;   // 用网格实际高度，避免与解析地形的弦高错位
+          // ---------- 岸线冲刷：白线贴合沙面，湿沙 = 白线最大到达范围 ----------
+          // 湿沙 = 水能淹到的范围：swash 0.20 + 近岸波浪约 0.09（水面最高到海平面之上 0.17）
+          float wet = 1.0 - smoothstep(0.158, 0.182, hgt);
+          diffuseColor.rgb *= 1.0 - wet * 0.36;
+          float rip = sin((vSandWorld.x * 0.9 + vSandWorld.z * 0.35) * 3.0 + sNoise(vSandWorld.xz * 0.8) * 6.0);
+          diffuseColor.rgb *= 1.0 + rip * 0.022 * (1.0 - wet);
+          // 水下沙底的焦散光纹：只在水下，且按“水深”衰减（越靠冲刷线越淡）
+          float cTh = atan(vSandWorld.z, vSandWorld.x);
+          float cSwash = 0.20 * (0.5 + 0.5 * sin(uTime * 0.9 + cTh * 3.0));
+          float cDepthBase = -0.12 - hgt;
+          float cAtt = 0.40 + 0.60 * smoothstep(0.0, 0.95, cDepthBase);
+          float cSwAtt = 1.0 - smoothstep(0.10, 0.70, cDepthBase);
+          float cWave = sin(vSandWorld.x * 1.20 + uTime * 1.2) * 0.10
+                      + sin(vSandWorld.z * 1.05 - uTime * 1.0 + 1.7) * 0.08
+                      + sin((vSandWorld.x + vSandWorld.z) * 1.90 + uTime * 1.9) * 0.04;
+          float wDepth = (-0.12 + cSwash * cSwAtt + cWave * cAtt) - hgt;
+          float under = smoothstep(0.02, 0.55, wDepth);
+          vec2 cw = vec2(sNoise(vSandWorld.xz * 0.8 + vec2(uTime * 0.16, 0.0)), sNoise(vSandWorld.xz * 0.8 + vec2(0.0, uTime * 0.13) + 7.0)) * 0.7 + vec2(sin(uTime * 0.8 + vSandWorld.z * 0.45), cos(uTime * 0.7 + vSandWorld.x * 0.45)) * 0.18;
+          float caus = smoothstep(0.22, 0.04, sVoro(vSandWorld.xz * 1.1 + cw + vec2(uTime * 0.07, uTime * 0.05)));
+          caus *= 0.35 + 0.65 * smoothstep(0.35, 0.65, sFbm(vSandWorld.xz * 0.7 + vec2(uTime * 0.05, 0.0)));
+          ${DBG.has('nocaus') ? '' : 'diffuseColor.rgb += vec3(1.0, 0.94, 0.76) * caus * under * 0.32;'}
+          // ---------- 沙粒微面高光：每粒沙随机朝向，法线对准“太阳↔相机”半程向量才闪 ----------
+          // 不用时间随机闪烁，而是跟着光照方向 + 相机位置走：亮部/朝向合适的地方多，背光处少
+          vec2 gcell = floor(vSandWorld.xz * 30.0);
+          float gh1 = fract(sin(dot(gcell, vec2(12.9898, 78.233))) * 43758.5453);
+          float gh2 = fract(sin(dot(gcell, vec2(39.346, 11.135))) * 43758.5453);
+          float gth = gh1 * 0.85;                        // 0..~49°
+          float gph = gh2 * 6.28318;
+          vec3 Nf = vec3(sin(gth) * cos(gph), cos(gth), sin(gth) * sin(gph));
+          vec3 Ld = normalize(vec3(9.0, 17.0, 7.0));
+          vec3 Vd = normalize(cameraPosition - vSandWorld);
+          vec3 Hd = normalize(Ld + Vd);
+          float gd = max(dot(Nf, Hd), 0.0);
+          float glit = pow(gd, 700.0) * 2.0;
+          glit *= pow(max(Hd.y, 0.0), 4.0);              // 半程向量越靠上（越朝相机/太阳）亮部越多
+          glit *= (1.0 - wet) * (1.0 - under);
+          diffuseColor.rgb += vec3(1.0, 0.96, 0.86) * glit;
+        `);
+    };
+    function islandGeo() {
+      const NA = 96, NR = 22, pos = [0, terrainY(0, 0), 0], idx = [];
+      for (let i = 1; i <= NR; i++) {
+        const t = (i / NR) * 1.45;
+        for (let j = 0; j < NA; j++) {
+          const th = (j / NA) * Math.PI * 2, R = islandR(th) * t;
+          const x = Math.cos(th) * R, z = Math.sin(th) * R;
+          pos.push(x, terrainY(x, z), z);
+        }
+      }
+      for (let j = 0; j < NA; j++) idx.push(0, 1 + (j + 1) % NA, 1 + j);
+      for (let i = 1; i < NR; i++) {
+        const ra = 1 + (i - 1) * NA, rb = 1 + i * NA;
+        for (let j = 0; j < NA; j++) {
+          const j2 = (j + 1) % NA, a = ra + j, b = ra + j2, c = rb + j2, d = rb + j;
+          idx.push(a, b, c, a, c, d);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx); g.computeVertexNormals();
+      return g;
+    }
+    const island = new THREE.Mesh(islandGeo(), sandMat);
+    island.receiveShadow = true;
+    scene.add(island);
+
+    // ---------- 植被/小物（实例化） ----------
+    const dummy = new THREE.Object3D();
+    // 草丛
+    const grassGeo = new THREE.ConeGeometry(0.05, 0.3, 5);
+    const grass = new THREE.InstancedMesh(grassGeo, mat(0x7d9138), 170);
+    for (let i = 0; i < 170; i++) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * (islandR(a) - 2.2);
+      const gx = Math.cos(a) * r, gz = Math.sin(a) * r;
+      dummy.position.set(gx, terrainY(gx, gz) + 0.15, gz);
+      dummy.rotation.set(0, rnd() * 6, 0);
+      dummy.scale.setScalar(0.6 + rnd() * 0.9);
+      dummy.updateMatrix(); grass.setMatrixAt(i, dummy.matrix);
+    }
+    grass.castShadow = true; scene.add(grass);
+    // 小花
+    const flowerGeo = new THREE.SphereGeometry(0.055, 7, 7);
+    const flowers = new THREE.InstancedMesh(flowerGeo, new THREE.MeshToonMaterial({ gradientMap: gradMap, color: 0xffffff }), 110);
+    const fcols = [0xffd23e, 0xff8fb8, 0xfff6e0, 0x9fd4ff, 0xffb347];
+    for (let i = 0; i < 110; i++) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * (islandR(a) - 2.3);
+      const gx = Math.cos(a) * r, gz = Math.sin(a) * r;
+      dummy.position.set(gx, terrainY(gx, gz) + 0.2, gz);
+      dummy.scale.setScalar(0.7 + rnd() * 0.8);
+      dummy.updateMatrix(); flowers.setMatrixAt(i, dummy.matrix);
+      flowers.setColorAt(i, new THREE.Color(fcols[i % fcols.length]));
+    }
+    flowers.instanceColor.needsUpdate = true; scene.add(flowers);
+    // 小石子
+    const pebGeo = new THREE.IcosahedronGeometry(0.1, 0);
+    const pebbles = new THREE.InstancedMesh(pebGeo, mat(0xb9b2a0), 90);
+    for (let i = 0; i < 90; i++) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * (islandR(a) - 2.0);
+      const gx = Math.cos(a) * r, gz = Math.sin(a) * r;
+      dummy.position.set(gx, terrainY(gx, gz) + 0.06, gz);
+      dummy.rotation.set(rnd(), rnd() * 6, rnd());
+      dummy.scale.setScalar(0.5 + rnd() * 0.8);
+      dummy.updateMatrix(); pebbles.setMatrixAt(i, dummy.matrix);
+    }
+    pebbles.castShadow = true; pebbles.receiveShadow = true; scene.add(pebbles);
+    // 草皮斑块：不规则有机形状（噪声扰动半径），比圆片自然
+    function blobGeo(radius, seed) {
+      const N = 44, pos = [0, 0, 0], idx = [];
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const rr = radius * (0.72 + 0.20 * Math.sin(a * 3 + seed * 1.7) + 0.10 * Math.sin(a * 5 + seed * 2.3) + 0.06 * Math.sin(a * 9 + seed));
+        pos.push(Math.cos(a) * rr, 0, Math.sin(a) * rr);
+      }
+      for (let i = 0; i < N; i++) idx.push(0, 1 + ((i + 1) % N), 1 + i);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx); g.computeVertexNormals();
+      return g;
+    }
+    function makePatch(cx, cz, seed) {
+      const g = new THREE.Group();
+      const n = 3 + (seed % 2);
+      for (let i = 0; i < n; i++) {
+        const disc = new THREE.Mesh(blobGeo(0.85 + rnd() * 1.05, seed + i * 3.1),
+          mat(i % 2 ? 0x8a9c3f : 0x7d9138));
+        disc.position.set((rnd() - 0.5) * 1.7, 0.015 + i * 0.001, (rnd() - 0.5) * 1.7);
+        disc.receiveShadow = true;
+        g.add(disc);
+      }
+      g.position.set(cx, terrainY(cx, cz) + 0.02, cz);
+      return g;
+    }
+    scene.add(makePatch(-1.2, -1.2, 0));
+    scene.add(makePatch(5.2, 1.6, 1));
+    scene.add(makePatch(-3.6, 6.2, 2));
+    scene.add(makePatch(1.8, -5.6, 3));
+    scene.add(makePatch(7.2, -2.6, 4));
+    scene.add(makePatch(-5.96, -3.92, 5));
+
+    // 灌木
+    function makeBush(cx, cz) {
+      const g = new THREE.Group();
+      for (let i = 0; i < 5; i++) {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(0.34 + rnd() * 0.2, 12, 10), mat(i % 2 ? 0x6d8834 : 0x7d9a3e));
+        s.position.set((rnd() - 0.5) * 0.9, 0.28 + rnd() * 0.18, (rnd() - 0.5) * 0.9);
+        s.castShadow = true; s.receiveShadow = true;
+        g.add(s);
+      }
+      g.position.set(cx, terrainY(cx, cz), cz);
+      return g;
+    }
+
+    // ---------- 棕榈树 ----------
+    // 羽状复叶：沿叶轴按“弧长”等距对生小叶，叶尖收尖
+    function makeFrondGeo() {
+      const pairs = 12, len = 2.25, arch = 0.55, droop = 1.05;
+      const pos = [], idx = [];
+      const spine = (u) => {
+        const uu = Math.max(0, Math.min(1, u));
+        return [len * uu, arch * Math.sin(Math.PI * Math.min(1, uu * 0.95)) - droop * uu * uu, 0];
+      };
+      // 弧长表：让小叶沿叶轴等距排列
+      const N = 60, ss = [0], us = [0];
+      for (let i = 1; i <= N; i++) {
+        const p0 = spine((i - 1) / N), p1 = spine(i / N);
+        ss.push(ss[i - 1] + Math.hypot(p1[0] - p0[0], p1[1] - p0[1]));
+        us.push(i / N);
+      }
+      const total = ss[N];
+      const uAtS = (sv) => {
+        let lo = 0, hi = N;
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ss[mid] < sv) lo = mid; else hi = mid; }
+        const t = (sv - ss[lo]) / ((ss[hi] - ss[lo]) || 1);
+        return us[lo] + t * (us[hi] - us[lo]);
+      };
+      // 叶轴（细条）
+      for (let i = 0; i < 10; i++) {
+        const P0 = spine(i / 10), P1 = spine((i + 1) / 10);
+        const b = pos.length / 3;
+        pos.push(P0[0], P0[1], 0.03, P1[0], P1[1], 0.03, P1[0], P1[1], -0.03, P0[0], P0[1], -0.03);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+      // 对生小叶：靠叶基 → 大而宽的四边形（抽象块面）；靠叶尖 → 细密带尖
+      const s0 = total * 0.16, s1 = total * 0.93;
+      for (let i = 0; i < pairs; i++) {
+        const sv = s0 + (i / (pairs - 1)) * (s1 - s0);
+        const u = uAtS(sv);
+        const P = spine(u), Q = spine(Math.min(1, u + 0.02));
+        let tx = Q[0] - P[0], ty = Q[1] - P[1];
+        const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+        const big = u < 0.62;
+        const L = big
+          ? 0.60
+          : 0.70 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.05 + u * 0.95)), 0.9);
+        const wb = big ? 0.175 : 0.114 * (1.09 - 0.34 * u);
+        const dirx = 0.50 * L, diry = -0.18 * L, dirz = L;
+        for (const sd of [1, -1]) {
+          const dz = sd * dirz;
+          const dl = Math.hypot(dirx, diry, dz) || 1;
+          const ux = dirx / dl, uy = diry / dl, uz = dz / dl;
+          const b0 = [P[0] - tx * wb, P[1] - ty * wb, 0];
+          const b1 = [P[0] + tx * wb, P[1] + ty * wb, 0];
+          if (big) {
+            // 大而宽的四边形（叶基抽象块面）
+            const t0 = [b0[0] + ux * dl, b0[1] + uy * dl, b0[2] + uz * dl];
+            const t1 = [b1[0] + ux * dl, b1[1] + uy * dl, b1[2] + uz * dl];
+            const b = pos.length / 3;
+            pos.push(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2], t1[0], t1[1], t1[2], t0[0], t0[1], t0[2]);
+            idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+          } else {
+            // 细密小叶：前 70% 等宽，末端收尖
+            const K = 0.70;
+            const m0 = [b0[0] + ux * dl * K, b0[1] + uy * dl * K, b0[2] + uz * dl * K];
+            const m1 = [b1[0] + ux * dl * K, b1[1] + uy * dl * K, b1[2] + uz * dl * K];
+            const tip = [P[0] + dirx, P[1] + diry, P[2] + dz];
+            const b = pos.length / 3;
+            pos.push(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2], m1[0], m1[1], m1[2]);
+            idx.push(b, b + 1, b + 2);
+            pos.push(b0[0], b0[1], b0[2], m1[0], m1[1], m1[2], m0[0], m0[1], m0[2]);
+            idx.push(b + 3, b + 4, b + 5);
+            pos.push(m0[0], m0[1], m0[2], m1[0], m1[1], m1[2], tip[0], tip[1], tip[2]);
+            idx.push(b + 6, b + 7, b + 8);
+          }
+        }
+      }
+      let g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g = g.toNonIndexed();
+      g.computeVertexNormals();
+      return g;
+    }
+    const frondGeo = makeFrondGeo();
+    const trunkMat = mat(0xa37b4f), trunkRingMat = mat(0x8a6540), leafMat = addHi(new THREE.MeshToonMaterial({ color: 0x778c32, gradientMap: leafGrad })), leafMat2 = addHi(new THREE.MeshToonMaterial({ color: 0x6a852e, gradientMap: leafGrad })), cocoMat = mat(0x8f5f33);
+    for (const m of [leafMat, leafMat2]) { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; }
+    const palms = [];
+    function makePalm(scale = 1) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.23, 2.4, 10), trunkMat);
+      trunk.position.y = 1.2; trunk.castShadow = true; g.add(trunk);
+      // 环纹
+      for (let k = 0; k < 5; k++) {
+        const tt = 0.14 + k * 0.17;
+        const rr = 0.23 - 0.11 * tt + 0.014;
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.055, 10), trunkRingMat);
+        ring.position.y = tt * 2.4; ring.castShadow = true; g.add(ring);
+      }
+      const crown = new THREE.Group(); crown.position.y = 2.4;
+      const fronds = [];
+      // 两层叶：上层更挺、下层更垂，角度错开
+      for (let i = 0; i < 10; i++) {
+        const upper = i % 2 === 0;
+        const f = new THREE.Mesh(frondGeo, i % 2 ? leafMat2 : leafMat);
+        f.rotation.y = (i / 10) * Math.PI * 2 + 0.2 + (upper ? 0.0 : 0.32);
+        f.rotation.z = upper ? 0.30 : -0.12;
+        f.position.y = upper ? 0.08 : -0.08;
+        f.scale.setScalar(upper ? 0.95 : 0.80);
+        f.castShadow = true;
+        crown.add(f);
+        fronds.push({ m: f, by: f.rotation.y, bz: f.rotation.z, ph: i * 0.8 });
+      }
+      for (const [cx, cy, cz] of [[0.30, 0.09, 0.12], [-0.27, 0.07, 0.16], [0.04, 0.05, -0.30]]) {
+        const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 1), cocoMat);
+        c.position.set(cx, cy, cz); c.castShadow = true; crown.add(c);
+      }
+      g.add(crown); g.scale.setScalar(scale);
+      g.userData = { fronds, crown };
+      return g;
+    }
+
+    // ---------- Q 版角色 ----------
+    function makeCharacter({ skin = 0xf0cba6, hair = 0x4a3326, clothes = 0x5b7fb0, pants = 0x3f4c63, accent = 0xe8c97a, hat = null, pack = null, belt = false, patches = false, journal = false, umbrella = false, parrot = false, bandana = false, feather = false, necklace = false }) {
+      const g = new THREE.Group();
+      // 比例：大脑袋 + 瘦身子（饥荒那种）
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.19, 0.46, 16), mat(clothes));
+      body.position.y = 0.44; body.castShadow = true; g.add(body);
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.045, 8, 22), mat(accent));
+      scarf.position.y = 0.68; scarf.rotation.x = Math.PI / 2; scarf.castShadow = true; g.add(scarf);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.40, 26, 18), mat(skin));
+      head.position.y = 1.02; head.castShadow = true; g.add(head);
+      const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.42, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), mat(hair));
+      hairCap.position.y = 1.04; hairCap.castShadow = true; g.add(hairCap);
+      for (let i = -2; i <= 2; i++) {
+        const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), mat(hair));
+        f.position.set(i * 0.11, 1.24, 0.33 - Math.abs(i) * 0.02); g.add(f);
+      }
+      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 6), mat(hair));
+      tuft.position.set(0.04, 1.44, 0); tuft.rotation.z = 0.35; g.add(tuft);
+      const eyeParts = [];
+      for (const s of [-1, 1]) {
+        const white = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), mat(0xffffff));
+        white.position.set(s * 0.14, 1.02, 0.335); g.add(white); eyeParts.push(white);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), mat(0x1a1a1a));
+        pupil.position.set(s * 0.14, 1.02, 0.395); g.add(pupil); eyeParts.push(pupil);
+        const glint = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 6), mat(0xffffff));
+        glint.position.set(s * 0.14 + 0.016, 1.05, 0.425); g.add(glint); eyeParts.push(glint);
+        const blush = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), mat(0xe2a598));
+        blush.position.set(s * 0.25, 0.9, 0.3); blush.scale.set(1, 0.55, 0.4); g.add(blush);
+      }
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), mat(0x7a3a30));
+      mouth.position.set(0, 0.88, 0.39); mouth.scale.set(1.4, 0.7, 0.5); g.add(mouth);
+      if (hat) {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.52, 0.05, 22), mat(hat));
+        brim.position.y = 1.36; brim.castShadow = true; g.add(brim);
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.17, 18), mat(hat));
+        crown.position.y = 1.46; crown.castShadow = true; g.add(crown);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, 0.045, 18), mat(0x8a5a3a));
+        band.position.y = 1.395; g.add(band);
+      }
+      if (pack) {
+        const bp = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.34, 0.18), mat(pack));
+        bp.position.set(0, 0.50, -0.24); bp.castShadow = true; g.add(bp);
+        const flap = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.11, 0.20), mat(0x6e5333));
+        flap.position.set(0, 0.65, -0.24); g.add(flap);
+      }
+      // ---------- 荒岛风格道具（鲁滨逊式人设） ----------
+      if (belt) {
+        const b = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.02, 6, 20), mat(0x8a6f4d));
+        b.position.y = 0.42; b.rotation.x = Math.PI / 2; g.add(b);
+      }
+      if (patches) {
+        for (const [px, py, rz, c] of [[0.05, 0.50, 0.2, 0x7d9cc4], [-0.05, 0.38, -0.15, 0x6d8ab0]]) {
+          const pch = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.07, 0.02), mat(c));
+          pch.position.set(px, py, 0.165); pch.rotation.z = rz; g.add(pch);
+        }
+      }
+      if (journal) {
+        const jg = new THREE.Group();
+        jg.add(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.03), mat(0x6e4a2f)));
+        const pages = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.13, 0.016), mat(0xf0e6cf));
+        pages.position.z = 0.012; jg.add(pages);
+        jg.position.set(-0.19, 0.40, 0.03); jg.rotation.set(0.1, 0.4, 0.15);
+        g.add(jg);
+      }
+      if (bandana) {
+        const bd = new THREE.Mesh(new THREE.TorusGeometry(0.415, 0.024, 6, 26), mat(0xb8452f));
+        bd.position.y = 1.13; bd.rotation.x = Math.PI / 2; g.add(bd);
+        const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), mat(0xb8452f));
+        knot.position.set(0, 1.13, -0.38); g.add(knot);
+      }
+      let umbGrp = null;
+      if (umbrella) {
+        const um = new THREE.Group();
+        um.add(new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.86, 8), mat(0x8a6a44)));
+        const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.5, 8), mat(0xcdbf9a));
+        canopy.position.y = 0.18; um.add(canopy);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 8), mat(0x6e5a3a));
+        tip.position.y = 0.475; um.add(tip);
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.014, 6, 12), mat(0x7a5a3a));
+        handle.position.y = -0.43; handle.rotation.y = Math.PI / 2; um.add(handle);
+        umbGrp = um;
+      }
+      if (parrot) {
+        const pr = new THREE.Group();
+        const pb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), mat(0x3f9a4c));
+        pb.scale.set(1, 1.45, 0.9);
+        const ph = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), mat(0x46a854));
+        ph.position.set(0, 0.13, 0.02);
+        const bk = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.06, 6), mat(0xe08a2c));
+        bk.position.set(0, 0.125, 0.085); bk.rotation.x = Math.PI / 2;
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.02), mat(0xc84a3a));
+        tl.position.set(0, -0.16, -0.03); tl.rotation.x = 0.5;
+        const wg = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), mat(0x2f7a3a));
+        wg.scale.set(0.5, 1, 1.1); wg.position.set(0.055, 0.02, -0.01);
+        pr.add(pb, ph, bk, tl, wg);
+        for (const sgn of [-1, 1]) {
+          const ey = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), mat(0x1a1a1a));
+          ey.position.set(sgn * 0.03, 0.15, 0.06); pr.add(ey);
+        }
+        pr.position.set(-0.38, 0.74, 0.03); pr.rotation.y = 0.4;
+        g.add(pr);
+      }
+      if (feather) {
+        const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.22, 5), mat(0xe8c04a));
+        f1.position.set(0.30, 1.42, 0.05); f1.rotation.z = -0.5; g.add(f1);
+        const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.16, 5), mat(0xc85a3a));
+        f2.position.set(0.38, 1.38, -0.02); f2.rotation.z = -0.75; g.add(f2);
+      }
+      if (necklace) {
+        const nk = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.012, 5, 22), mat(0x7a5a3a));
+        nk.position.y = 0.72; nk.rotation.x = Math.PI / 2; g.add(nk);
+        for (let i = 0; i < 10; i++) {
+          const bead = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), mat(i % 2 ? 0xf0e6cf : 0xe8c97a));
+          const a = (i / 10) * Math.PI * 2;
+          bead.position.set(Math.sin(a) * 0.18, 0.72, Math.cos(a) * 0.18); g.add(bead);
+        }
+      }
+      // 手臂（绕肩枢轴）——细长
+      const armPivots = [];
+      for (const s of [-1, 1]) {
+        const p = new THREE.Group(); p.position.set(s * 0.22, 0.60, 0);
+        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.26, 4, 10), mat(clothes));
+        arm.position.y = -0.15; arm.castShadow = true; p.add(arm);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), mat(skin));
+        hand.position.y = -0.31; p.add(hand);
+        if (umbGrp && s === 1) {
+          umbGrp.position.set(0.02, -0.31, 0.02);
+          umbGrp.rotation.set(0.15, 0, -0.55);
+          p.add(umbGrp);
+        }
+        g.add(p); armPivots.push(p);
+      }
+      // 腿（绕髋枢轴）——细
+      const legPivots = [];
+      for (const s of [-1, 1]) {
+        const p = new THREE.Group(); p.position.set(s * 0.10, 0.26, 0);
+        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.20, 4, 10), mat(pants));
+        leg.position.y = -0.12; leg.castShadow = true; p.add(leg);
+        const foot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), mat(0x3a332c));
+        foot.position.set(0, -0.24, 0.03); foot.scale.set(1, 0.6, 1.25); p.add(foot);
+        g.add(p); legPivots.push(p);
+      }
+      return { g, head, hairCap, tuft, armPivots, legPivots, eyes: eyeParts };
+    }
+
+    // ---------- 石头 / 破船 ----------
+    function makeRock() {
+      const r = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 1), mat(0x9a958c));
+      r.position.y = 0.5; r.scale.set(1.15, 0.75, 1.0);
+      r.castShadow = true; r.receiveShadow = true;
+      return r;
+    }
+    function makeWreck() {
+      const g = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.SphereGeometry(1.9, 20, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xa37b4f));
+      hull.position.y = 0.46; hull.scale.set(1.3, 0.85, 0.82);
+      hull.material.side = THREE.DoubleSide;
+      hull.castShadow = true; hull.receiveShadow = true; g.add(hull);
+      // 甲板木条
+      for (const zz of [-0.5, 0, 0.5]) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.1, 0.3), mat(0xb0804e));
+        plank.position.set(0, 0.74, zz); plank.castShadow = true; g.add(plank);
+      }
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.6, 8), mat(0x7d5533));
+      mast.position.set(0.5, 1.98, 0); mast.rotation.z = 0.3; mast.castShadow = true; g.add(mast);
+      const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6), mat(0x8a6a44));
+      yard.position.set(0.1, 2.78, 0); yard.rotation.z = 0.3 + Math.PI / 2; yard.castShadow = true; g.add(yard);
+      // 破帆
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0, 4, 4), new THREE.MeshToonMaterial({ gradientMap: gradMap, color: 0xe8dfc8, side: THREE.DoubleSide }));
+      sail.position.set(0.12, 2.23, 0.02); sail.rotation.z = 0.3; sail.castShadow = true; g.add(sail);
+      return g;
+    }
+
+    // ---------- 摆场景 ----------
+    const spots = [[-6.4, -3.6, 1.06], [5.8, -4.6, 0.96], [-1.66, -4.67, 1.1], [7.6, 0.6, 0.86], [-7.32, 2.86, 0.9], [3.4, 7.4, 0.82]];
+    for (const [x, z, s] of spots) {
+      const p = makePalm(s); p.position.set(x, terrainY(x, z), z); p.rotation.y = rnd() * 6; scene.add(p); palms.push(p);
+    }
+    const rock = makeRock(); rock.position.set(4.4, terrainY(4.4, 3.2), 3.2); scene.add(rock);
+    const wreck = makeWreck(); wreck.position.set(1.5, terrainY(1.5, 12.6) - 0.32, 12.6); wreck.rotation.y = 0.9; wreck.rotation.z = -0.32; wreck.rotation.x = 0.16; scene.add(wreck);
+    scene.add(makeBush(1.6, 4.8));
+    scene.add(makeBush(-2.8, 2.4));
+    scene.add(makeBush(6.07, 4.78));
+    // 岬角礁石（岛的一侧）+ 海边礁石
+    for (const [th, dr, sc] of [[4.2, -1.0, 1.0], [4.45, -1.5, 0.7], [3.95, 1.6, 0.65], [4.75, 2.1, 0.5], [4.5, 2.5, 0.38]]) {
+      const R = islandR(th) + dr;
+      const x = Math.cos(th) * R, z = Math.sin(th) * R;
+      const rk = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85 * sc, 1), mat(0x9a958c));
+      const onLand = dr < 0;
+      rk.position.set(x, onLand ? terrainY(x, z) + 0.3 * sc : -0.16 + 0.07 * sc, z);
+      rk.scale.set(1.2, onLand ? 0.8 : 0.5, 1.0); rk.rotation.y = th;
+      rk.castShadow = true; rk.receiveShadow = true;
+      scene.add(rk);
+    }
+    // 远处的岛影（雾里的剪影）
+    for (const [dx, dz, sc] of [[-13, -21, 0.9], [9, -24, 0.7], [-27, -18, 0.55], [24, -19, 0.5]]) {
+      const isle = new THREE.Mesh(new THREE.SphereGeometry(5 * sc, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+        new THREE.MeshToonMaterial({ color: 0x7fa0a4, gradientMap: gradMap }));
+      isle.position.set(dx, -0.25, dz);
+      isle.scale.set(1.8, 0.55, 1.0);
+      scene.add(isle);
+      for (let k = 0; k < 3; k++) {
+        const tr = new THREE.Mesh(new THREE.ConeGeometry(0.5 * sc, 1.6 * sc, 6),
+          new THREE.MeshToonMaterial({ color: 0x6f959a, gradientMap: gradMap }));
+        tr.position.set(dx + (k - 1) * 1.4 * sc, 1.3 * sc, dz);
+        scene.add(tr);
+      }
+    }
+
+    // 飞鸟
+    const birds = [];
+    const birdMat = new THREE.MeshToonMaterial({ color: 0x3d434b, gradientMap: gradMap, side: THREE.DoubleSide });
+    birdMat.shadowSide = THREE.DoubleSide;
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat(0x3d434b));
+      body.scale.set(0.7, 0.7, 1.8); body.castShadow = true; b.add(body);
+      const wg = new THREE.PlaneGeometry(0.62, 0.24);
+      const wl = new THREE.Mesh(wg, birdMat), wr = new THREE.Mesh(wg, birdMat);
+      wl.rotation.x = -Math.PI / 2; wr.rotation.x = -Math.PI / 2;
+      wl.position.x = -0.34; wr.position.x = 0.34;
+      wl.castShadow = true; wr.castShadow = true;
+      b.add(wl, wr);
+      b.userData = { wl, wr, r: 10 + i * 2.6, a0: i * 1.7, h: 5.4 + i * 0.7, sp: 0.16 + i * 0.035 };
+      scene.add(b); birds.push(b);
+    }
+
+    // 沙滩上的小水洼
+    for (const [px, pz, pr] of [[3.4, -3.6, 0.85], [-2.6, 3.8, 0.65], [5.0, 2.6, 0.55]]) {
+      const py = terrainY(px, pz) + 0.014;
+      const rim = new THREE.Mesh(new THREE.CircleGeometry(pr * 1.22, 22), mat(0xc0ab7c));
+      rim.rotation.x = -Math.PI / 2; rim.position.set(px, py - 0.006, pz); rim.receiveShadow = true; scene.add(rim);
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(pr, 22), new THREE.MeshBasicMaterial({ color: 0x86c3cf, transparent: true, opacity: 0.72 }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(px, py, pz); scene.add(pool);
+    }
+
+    // 地面散落椰子
+    const cocoSpots = [[2.6, -2.0], [-1.6, 2.6], [3.2, -0.6], [-3.4, -1.0], [0.6, 6.4], [-7.0, -0.6]];
+    for (const [x, z] of cocoSpots) {
+      const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), cocoMat);
+      c.position.set(x, terrainY(x, z) + 0.14, z); c.castShadow = true; scene.add(c);
+    }
+
+    // ---------- 接地暗部（伪 AO）：物体根部一个柔和暗盘，落地感 ----------
+    const aoTex = (() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const cx = cv.getContext('2d');
+      const g = cx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      g.addColorStop(0, 'rgba(0,0,0,0.42)'); g.addColorStop(0.5, 'rgba(0,0,0,0.20)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(cv);
+    })();
+    const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
+    const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    function addAO(x, z, r) {
+      const m = new THREE.Mesh(aoGeo, aoMat);
+      m.position.set(x, terrainY(x, z) + 0.05, z);
+      m.scale.set(r, 1, r);
+      scene.add(m);
+      return m;
+    }
+    for (const [x, z, sc2] of spots) addAO(x, z, 1.0 * sc2);
+    addAO(4.4, 3.2, 1.6);
+    addAO(1.6, 4.8, 1.0); addAO(-2.8, 2.4, 1.0); addAO(6.07, 4.78, 1.0);
+    addAO(1.5, 12.6, 1.9);
+    for (const [x, z] of cocoSpots) addAO(x, z, 0.42);
+
+    // ---------- 浪花：3D 小圆球（InstancedMesh）+ 大小涨落 ----------
+    const foamGeo = new THREE.SphereGeometry(1, 10, 8);
+    const foamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.2) });
+    const FOAM_N = 2100;
+    const foamMesh = new THREE.InstancedMesh(foamGeo, foamMat, FOAM_N);
+    foamMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    foamMesh.frustumCulled = false;
+    // 水线位置：地形高度 = 海平面(-0.12) 的归一化半径
+    const terrT = (t) => 0.72 * Math.pow(Math.cos(Math.min(t, 1) * Math.PI / 2), 1.5) - 0.42 * Math.pow(Math.max(0, (t - 0.78) / 0.28), 1.6);
+    let tShore = 0.93;
+    {
+      let lo = 0.78, hi = 1.06;
+      for (let k = 0; k < 30; k++) {
+        const mid = (lo + hi) / 2;
+        if (terrT(mid) > -0.12) lo = mid; else hi = mid;
+      }
+      tShore = (lo + hi) / 2;
+    }
+    const tForH = (h) => {
+      let lo = 0.5, hi = 1.06;
+      for (let k = 0; k < 16; k++) {
+        const mid = (lo + hi) / 2;
+        if (terrT(mid) > h) lo = mid; else hi = mid;
+      }
+      return (lo + hi) / 2;
+    };
+    const SW_OMEGA = 0.9, SW_S0 = 0.20;
+    // 真实水线半径（含 swash + 近岸波浪）
+    const waterlineAt = (th, time) => {
+      const R = islandR(th);
+      let r = tForH(-0.12 + SW_S0 * (0.5 + 0.5 * Math.sin(time * SW_OMEGA + th * 3.0))) * R;
+      for (let k = 0; k < 2; k++) {
+        const x = Math.cos(th) * r, z = Math.sin(th) * r;
+        r = tForH(waterYAt(x, z, time)) * R;
+      }
+      return r;
+    };
+    const sstep = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    const waveHAt = (x, z, t) => Math.sin(x * 1.20 + t * 1.2) * 0.10
+      + Math.sin(z * 1.05 - t * 1.0 + 1.7) * 0.08
+      + Math.sin((x + z) * 1.90 + t * 1.9) * 0.04;
+    const waterYAt = (x, z, t) => {
+      const depthBase = -0.12 - terrainY(x, z);
+      const att = 0.40 + 0.60 * sstep(0.0, 0.95, depthBase);
+      const th = Math.atan2(z, x);
+      const swash = 0.20 * (0.5 + 0.5 * Math.sin(t * 0.9 + th * 3.0));
+      const swAtt = 1.0 - sstep(0.10, 0.70, depthBase);
+      return -0.12 + waveHAt(x, z, t) * att + swash * swAtt;
+    };
+    const fhash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + 7.3) * 43758.5453; return v - Math.floor(v); };
+    const foamParts = [];
+    const foamClusters = [];
+    for (let c = 0; c < 96; c++) {
+      foamClusters.push({ th: rnd() * Math.PI * 2, sp: 0.05 + rnd() * 0.12 });
+    }
+    for (let i = 0; i < FOAM_N; i++) {
+      const c = foamClusters[i % foamClusters.length];
+      const R = islandR(c.th);
+      const th = c.th + ((rnd() - 0.5) * 2 * c.sp) / R;
+      // 生时刻只落在"向岸冲"半周期内（cos>0）；off0 = 出生时距冲刷线的海侧距离
+      const pBirth = -Math.PI / 2 + rnd() * Math.PI;
+      foamParts.push({
+        th, pBirth,
+        seed: i * 0.731 + 1.0,
+        size: 0.04 + Math.pow(rnd(), 2.0) * 0.06,
+        life: Math.PI * (1.2 + rnd() * 0.7),
+        off0: 0.01 + Math.pow(rnd(), 1.6) * 0.12,
+      });
+    }
+    const foamDummy = new THREE.Object3D();
+    if (DBG.has('nofoam')) foamMesh.visible = false;
+    scene.add(foamMesh);
+
+    // ---------- 踩水泡沫：人物在水里走动时随机冒的小泡 ----------
+    const STEP_N = 100;
+    const stepGeo = new THREE.SphereGeometry(1, 8, 6);
+    const stepMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.2) });
+    const stepMesh = new THREE.InstancedMesh(stepGeo, stepMat, STEP_N);
+    stepMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    stepMesh.frustumCulled = false;
+    if (DBG.has('nofoam')) stepMesh.visible = false;
+    scene.add(stepMesh);
+    const stepDummy = new THREE.Object3D();
+    const stepParts = [];
+    let stepTimer = 0;
+    const puddles = [[3.4, -3.6, 0.85], [-2.6, 3.8, 0.65], [5.0, 2.6, 0.55]];
+    const puddleAt = (x, z) => {
+      for (const [px, pz, pr] of puddles) {
+        if (Math.hypot(x - px, z - pz) < pr * 0.85) return terrainY(px, pz) + 0.03;
+      }
+      return null;
+    };
+
+    // 角色
+    const pc = makeCharacter({ clothes: 0x5b7fb0, hair: 0x7a5a40, pants: 0x3f4c63, accent: 0xe8c97a, pack: 0x8a6f4d, belt: true, patches: true, journal: true, umbrella: true, parrot: true, bandana: true });
+    const pl = pc.g; pl.position.set(0, terrainY(0, 1.6), 1.6); scene.add(pl);
+    const nc = makeCharacter({ clothes: 0xc96a5e, hair: 0x2a211c, pants: 0x4f433a, accent: 0xe8dcc2, hat: 0xd6c188, feather: true, necklace: true });
+    const np = nc.g; np.position.set(2.8, terrainY(2.8, -1.0), -1.0); np.rotation.y = Math.PI; scene.add(np);
+    const aoPl = addAO(pl.position.x, pl.position.z, 0.62), aoNp = addAO(np.position.x, np.position.z, 0.62);
+
+    // ---------- 输入与相机 ----------
+    const keys = Object.create(null);
+    addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+    addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+    // 触屏摇杆
+    const stickEl = document.getElementById('stick');
+    const stickKnob = document.getElementById('stickKnob');
+    const stick = { active: false, x: 0, y: 0 };
+    let stickCenter = null;
+    const stickMove = (e) => {
+      if (!stickCenter) return;
+      const dx = e.clientX - stickCenter.x, dy = e.clientY - stickCenter.y;
+      const max = 46, l = Math.hypot(dx, dy);
+      const k = l > max ? max / l : 1;
+      stickKnob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      stick.x = (dx * k) / max;
+      stick.y = (dy * k) / max;
+      const mag = Math.hypot(stick.x, stick.y);
+      if (mag < 0.22) { stick.x = 0; stick.y = 0; }
+    };
+    const stickEnd = () => {
+      stick.active = false; stick.x = 0; stick.y = 0;
+      stickKnob.style.transform = 'translate(0px, 0px)';
+    };
+    stickEl.addEventListener('pointerdown', e => {
+      stick.active = true;
+      try { stickEl.setPointerCapture(e.pointerId); } catch {}
+      const r = stickEl.getBoundingClientRect();
+      stickCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      stickMove(e);
+      e.preventDefault();
+    });
+    stickEl.addEventListener('pointermove', e => { if (stick.active) { stickMove(e); e.preventDefault(); } });
+    stickEl.addEventListener('pointerup', stickEnd);
+    stickEl.addEventListener('pointercancel', stickEnd);
+    if (matchMedia('(pointer: coarse)').matches) {
+      document.getElementById('hud').textContent = '拖动左下摇杆移动 · 右上开关像素滤镜';
+    }
+    const camTarget = new THREE.Vector3(pl.position.x, 0.9, pl.position.z);
+    const camDesired = new THREE.Vector3();
+    camTarget.y = terrainY(camTarget.x, camTarget.z) + 0.9;
+    camera.position.set(camTarget.x, 12.5, camTarget.z + 10.5);
+    camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
+    const SPEED = 4.2;
+
+    function animateChar(ch, moving, t, phase = 0, baseY = 0) {
+      const sw = moving ? Math.sin(t * 10 + phase) : 0;
+      ch.g.position.y = baseY + (moving ? Math.abs(Math.sin(t * 10 + phase)) * 0.06 : Math.sin(t * 2 + phase) * 0.015);
+      ch.armPivots[0].rotation.x = sw * 0.55;
+      ch.armPivots[1].rotation.x = -sw * 0.55;
+      ch.legPivots[0].rotation.x = -sw * 0.5;
+      ch.legPivots[1].rotation.x = sw * 0.5;
+      ch.head.rotation.z = moving ? Math.sin(t * 10 + phase) * 0.05 : Math.sin(t * 1.3 + phase) * 0.03;
+      ch.hairCap.rotation.z = ch.head.rotation.z;
+      ch.tuft.rotation.z = 0.35 + (moving ? Math.sin(t * 10 + phase) * 0.25 : Math.sin(t * 1.6 + phase) * 0.12);
+      const blink = ((t * 0.55 + phase * 0.3) % 1) < 0.045 ? 0.12 : 1;
+      for (const e of ch.eyes) e.scale.y = blink;
+    }
+
+    function update(dt, t) {
+      let mx = 0, mz = 0;
+      if (keys['w'] || keys['arrowup']) mz -= 1;
+      if (keys['s'] || keys['arrowdown']) mz += 1;
+      if (keys['a'] || keys['arrowleft']) mx -= 1;
+      if (keys['d'] || keys['arrowright']) mx += 1;
+      if (stick.active) { mx += stick.x; mz += stick.y; }
+      const moving = !!(mx || mz);
+      if (moving) {
+        const l = Math.hypot(mx, mz); mx /= l; mz /= l;
+        pl.position.x += mx * SPEED * dt; pl.position.z += mz * SPEED * dt;
+        const th = Math.atan2(pl.position.z, pl.position.x);
+        const R = islandR(th) - 0.7;
+        const r = Math.hypot(pl.position.x, pl.position.z);
+        if (r > R) { pl.position.x *= R / r; pl.position.z *= R / r; }
+        pl.rotation.y = Math.atan2(mx, mz);
+      }
+      animateChar(pc, moving, t, 0, terrainY(pl.position.x, pl.position.z));
+      aoPl.position.set(pl.position.x, terrainY(pl.position.x, pl.position.z) + 0.05, pl.position.z);
+      aoNp.position.set(np.position.x, terrainY(np.position.x, np.position.z) + 0.05, np.position.z);
+      // NPC 缓慢转身 + 待机
+      np.rotation.y = Math.PI + Math.sin(t * 0.5) * 0.35;
+      animateChar(nc, false, t, 1.7, terrainY(np.position.x, np.position.z));
+
+      for (const b of birds) {
+        const u = b.userData, a = u.a0 + t * u.sp;
+        b.position.set(Math.cos(a) * u.r, u.h + Math.sin(t * 0.7 + u.a0) * 0.35, Math.sin(a) * u.r);
+        b.rotation.y = -a;
+        const fl = Math.sin(t * 6 + u.a0) * 0.5;
+        u.wl.rotation.z = fl; u.wr.rotation.z = -fl;
+      }
+      // 浪花小球：在"向岸冲"时生成，随白线位移方向移动但衰减，然后原地缩小
+      for (let i = 0; i < FOAM_N; i++) {
+        const p = foamParts[i];
+        const cyc = Math.floor((t * SW_OMEGA + p.th * 3.0 - p.pBirth) / (Math.PI * 2));
+        const th = p.th + (fhash(p.seed, cyc) - 0.5) * 0.16;              // 每轮沿白线左右随机漂移
+        const pBirth = p.pBirth + (fhash(p.seed + 3.1, cyc) - 0.5) * 0.4; // 出生相位也随机一点
+        const phase = t * SW_OMEGA + th * 3.0;
+        let age = (phase - pBirth) % (Math.PI * 2);
+        if (age < 0) age += Math.PI * 2;
+        if (age < p.life) {
+          const R = islandR(th);
+          const SB = SW_S0 * (0.5 + 0.5 * Math.sin(pBirth));
+          const off0 = p.off0 * (0.6 + 0.8 * fhash(p.seed + 5.3, cyc));
+          const rB = tForH(-0.12 + SB) * R + off0;            // 出生在白线上（随机偏移）
+          const rN = waterlineAt(th, t);                      // 真实水线（含波浪）
+          let r = rB + 0.35 * (rN - rB);                      // 衰减跟随白线位移
+          r = Math.max(r, rN + 0.06);                         // 始终留在海侧
+          const dist = Math.max(0, r - rN);                   // 距白线的海侧距离
+          const sizeByDist = 0.35 + 0.65 * Math.min(1, dist / 0.65);   // 越近越小
+          const k = 1 - age / p.life;
+          if (k > 0.32) {                                     // 小到 32% 就直接消失（pop）
+            const sz = p.size * (0.8 + 0.4 * fhash(p.seed + 9.7, cyc));
+            const sc = sz * sizeByDist * k;
+            const x = Math.cos(th) * r, z = Math.sin(th) * r;
+            const gy = Math.max(terrainY(x, z), waterYAt(x, z, t) - 0.005);
+            foamDummy.position.set(x, gy + sc * 0.85, z);
+            foamDummy.scale.setScalar(sc);
+          } else {
+            foamDummy.position.set(0, -50, 0);
+            foamDummy.scale.setScalar(0);
+          }
+        } else {
+          foamDummy.position.set(0, -50, 0);
+          foamDummy.scale.setScalar(0);
+        }
+        foamDummy.updateMatrix();
+        foamMesh.setMatrixAt(i, foamDummy.matrix);
+      }
+      foamMesh.instanceMatrix.needsUpdate = true;
+      // 椰叶摇曳
+      for (const p of palms) {
+        for (const f of p.userData.fronds) {
+          f.m.rotation.z = f.bz + Math.sin(t * 1.2 + f.ph) * 0.06;
+          f.m.rotation.y = f.by + Math.sin(t * 0.8 + f.ph) * 0.05;
+        }
+        p.userData.crown.rotation.z = Math.sin(t * 0.7 + p.position.x) * 0.02;
+      }
+      // 海面流动 + 浪花呼吸
+      // ---------- 踩水泡沫生成 ----------
+      if (!moving) stepTimer = 0;
+      stepTimer -= dt;
+      if (moving && stepTimer <= 0) {
+        const px = pl.position.x, pz = pl.position.z;
+        const pd = puddleAt(px, pz);
+        if (pd !== null || (waterYAt(px, pz, t) - terrainY(px, pz)) > 0.03) {
+          stepTimer = 0.05 + Math.random() * 0.09;
+          const n = 1 + (Math.random() < 0.45 ? 1 : 0);
+          for (let k = 0; k < n; k++) {
+            if (stepParts.length >= STEP_N) stepParts.shift();
+            stepParts.push({
+              x: px + (Math.random() - 0.5) * 0.24 - mx * 0.12,
+              z: pz + (Math.random() - 0.5) * 0.24 - mz * 0.12,
+              vx: -mx * 0.28 + (Math.random() - 0.5) * 0.4,
+              vz: -mz * 0.28 + (Math.random() - 0.5) * 0.4,
+              y0: pd,
+              age: 0,
+              life: 0.45 + Math.random() * 0.55,
+              size: 0.04 + Math.pow(Math.random(), 1.8) * 0.06,
+            });
+          }
+        }
+      }
+      // ---------- 踩水泡沫更新 ----------
+      for (let i = stepParts.length - 1; i >= 0; i--) {
+        const p = stepParts[i];
+        p.age += dt;
+        if (p.age >= p.life) { stepParts.splice(i, 1); continue; }
+        p.x += p.vx * dt; p.z += p.vz * dt;
+        p.vx *= (1 - dt * 2.5); p.vz *= (1 - dt * 2.5);
+      }
+      for (let i = 0; i < STEP_N; i++) {
+        if (i < stepParts.length) {
+          const p = stepParts[i];
+          const k = 1 - p.age / p.life;
+          const sc = p.size * (0.35 + 0.65 * k) * Math.min(1, p.age * 12 + 0.3);
+          const yy = p.y0 !== null ? p.y0 : waterYAt(p.x, p.z, t) + 0.02;
+          stepDummy.position.set(p.x, yy + sc * 0.5, p.z);
+          stepDummy.scale.setScalar(sc);
+        } else {
+          stepDummy.position.set(0, -50, 0);
+          stepDummy.scale.setScalar(0);
+        }
+        stepDummy.updateMatrix();
+        stepMesh.setMatrixAt(i, stepDummy.matrix);
+      }
+      stepMesh.instanceMatrix.needsUpdate = true;
+
+      seaMat.uniforms.uTime.value = t;
+      cloudMat.uniforms.uTime.value = t;
+      if (sandMat.userData.shader) sandMat.userData.shader.uniforms.uTime.value = t;
+
+      camTarget.x += (pl.position.x - camTarget.x) * Math.min(1, dt * 4);
+      camTarget.z += (pl.position.z - camTarget.z) * Math.min(1, dt * 4);
+      camTarget.y = terrainY(pl.position.x, pl.position.z) + 0.9;
+      camDesired.set(camTarget.x, 12.5, camTarget.z + 10.5);
+      camera.position.lerp(camDesired, Math.min(1, dt * 3.5));
+      camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
+      sun.position.set(camTarget.x + 9, 17, camTarget.z + 7);
+      sun.target.position.set(camTarget.x, 0, camTarget.z);
+      fill.position.set(camTarget.x - 9, 7, camTarget.z - 7);
+      fill.target.position.set(camTarget.x, 0, camTarget.z);
+      rim.position.set(camTarget.x - 4, 9, camTarget.z - 12);
+      rim.target.position.set(camTarget.x, 0, camTarget.z);
+    }
+
+    let last = performance.now(), t0 = 0;
+    function frame(now) {
+      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+      last = now; t0 += dt;
+      update(dt, t0);
+      composer.render();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      composer.setSize(innerWidth, innerHeight);
+      syncPixel();
+    });
+  </script>
+</body>
+</html>

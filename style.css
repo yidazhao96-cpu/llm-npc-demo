@@ -1,0 +1,64 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #1b211d;
+  color: #d7e0d7;
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+#app { display: flex; gap: 18px; padding: 18px; height: 100vh; align-items: flex-start; }
+#game-wrap { flex: 0 0 auto; position: relative; }
+canvas {
+  display: block;
+  background: #d8c68e;
+  image-rendering: pixelated;
+  max-width: min(768px, calc(100vw - 420px));
+  height: auto;
+  border: 2px solid #2c3630;
+  border-radius: 6px;
+}
+#sidebar {
+  flex: 1 1 360px;
+  min-width: 280px;
+  max-width: 440px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#sidebar h1 { font-size: 18px; margin: 0; font-weight: 600; }
+.phase { color: #7aa7e0; font-size: 12px; font-weight: 400; }
+.controls { font-size: 12px; color: #93a097; margin: 0; line-height: 1.5; }
+.status { font-size: 13px; color: #cfe3cf; margin: 0; }
+.thought { font-size: 12px; color: #cbb8e8; margin: 0; min-height: 15px; }
+.overlay {
+  margin: 0; padding: 8px; background: #0f1411; border: 1px solid #2c3630;
+  border-radius: 6px; font-size: 11px; line-height: 1.5; color: #a9c4b0;
+  white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto;
+}
+.dialogue {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  width: min(90%, 340px); z-index: 10;
+  border: 1px solid rgba(255,255,255,0.25); border-radius: 6px; padding: 8px;
+  background: rgba(15,20,17,0.88); backdrop-filter: blur(2px);
+}
+.dialogue-prompt { font-size: 12px; color: #cfe3cf; margin: 0 0 6px; }
+.dialogue-options { display: flex; flex-direction: column; gap: 6px; }
+.dialogue-options .opt { text-align: left; }
+.log-head {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 12px; color: #93a097;
+}
+button {
+  background: #2c3630; color: #d7e0d7; border: 1px solid #46554c;
+  border-radius: 5px; padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer;
+}
+button:hover { background: #3a463e; }
+.log-actions { display: flex; gap: 6px; }
+#log {
+  flex: 1; overflow-y: auto; background: #141916; border: 1px solid #2c3630;
+  border-radius: 6px; padding: 8px; font-size: 12px; min-height: 0;
+}
+.log-line { padding: 2px 0; border-bottom: 1px solid #202723; }
+.log-line:last-child { border-bottom: none; }
+.log-line .t { color: #66756c; margin-right: 6px; }
+.log-line .evt { color: #d7e0d7; }

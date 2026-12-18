@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>像素风 3D 椰树 · 精细版</title>
+  <style>
+    body { background: #161412; color: #dcd7c8; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+           margin: 0; padding: 24px; display: flex; flex-direction: column; align-items: center; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .hint { font-size: 12px; color: #9a9588; margin: 0 0 14px; }
+    canvas { width: 768px; height: 768px; image-rendering: pixelated; background: #2d2a26;
+             border: 1px solid #444; border-radius: 6px; cursor: grab; touch-action: none; }
+    canvas.dragging { cursor: grabbing; }
+  </style>
+</head>
+<body>
+  <h1>像素风 3D 椰树 · 精细版</h1>
+  <p class="hint">拖拽旋转 · 松手自转 · Gouraud 光滑着色 + 顶点颜色纹理 + 弯曲树干</p>
+  <canvas id="c" width="256" height="256"></canvas>
+  <script>
+    const RES = 256;
+    const c = document.getElementById('c');
+    const ctx = c.getContext('2d');
+    const imgData = ctx.createImageData(RES, RES);
+    const data = imgData.data;
+
+    const SKY_TOP = [40, 78, 110], SKY_MID = [80, 140, 176], SKY_BOT = [140, 180, 196];
+    const SUN = [255, 236, 180];
+    const SAND = [216, 192, 138], SAND_D = [196, 170, 116];
+    const TRUNK = [120, 82, 48];
+    const MIDRIB = [165, 185, 95], WING = [105, 155, 72], WING_D = [72, 115, 56];
+    const COCO = [178, 128, 80];
+    const LIGHT = (() => { const l = [0.5, 0.85, 0.4]; const m = Math.hypot(...l); return l.map(e => e / m); })();
+
+    const verts = [], vcol = [], faces = [];
+    const V = (x, y, z, r, g, b) => { verts.push([x, y, z]); vcol.push([r, g, b]); return verts.length - 1; };
+    const mix = (c, k) => c.map(v => Math.min(255, v * k));
+
+    (function build() {
+      // 树干：3 段堆叠成弯曲，10 边，顶点色做树皮环纹
+      const N = 10, SEG = 3, y0 = 0, y1 = 1.8, r0 = 0.24, r1 = 0.14;
+      for (let s = 0; s < SEG; s++) {
+        const yb = y0 + (y1 - y0) * s / SEG, yt = y0 + (y1 - y0) * (s + 1) / SEG;
+        const rb = r0 + (r1 - r0) * s / SEG, rt = r0 + (r1 - r0) * (s + 1) / SEG;
+        const lb = 0.24 * (s / SEG) ** 2, lt = 0.24 * ((s + 1) / SEG) ** 2;
+        const ringB = [], ringT = [];
+        for (let i = 0; i < N; i++) {
+          const a = 2 * Math.PI * i / N;
+          const k = 0.78 + 0.22 * Math.sin(a * 4 + s) + 0.14 * Math.sin(yb * 14);
+          const col = mix(TRUNK, k);
+          ringB.push(V(rb * Math.cos(a) + lb, yb, rb * Math.sin(a), col[0], col[1], col[2]));
+        }
+        for (let i = 0; i < N; i++) {
+          const a = 2 * Math.PI * i / N;
+          const k = 0.78 + 0.22 * Math.sin(a * 4 + s) + 0.14 * Math.sin(yt * 14);
+          const col = mix(TRUNK, k);
+          ringT.push(V(rt * Math.cos(a) + lt, yt, rt * Math.sin(a), col[0], col[1], col[2]));
+        }
+        for (let i = 0; i < N; i++) {
+          const j = (i + 1) % N;
+          faces.push([ringB[i], ringB[j], ringT[j]]);
+          faces.push([ringB[i], ringT[j], ringT[i]]);
+        }
+      }
+
+      // 八片 V 型叶：3 段，中脉亮色 + 两翼渐暗
+      const addHalf = (a, b, cc, d) => { faces.push([a, b, cc]); faces.push([a, cc, d]); };
+      for (let k = 0; k < 7; k++) {
+        const th = 2 * Math.PI * k / 7 + 0.2;
+        const dx = Math.cos(th), dz = Math.sin(th), px = -Math.sin(th), pz = Math.cos(th);
+        const SEG = 3;
+        const pts = [];
+        for (let s = 0; s <= SEG; s++) {
+          const t = s / SEG;
+          const x = dx * 1.9 * t;
+          const y = 1.86 + 0.28 * t - 1.15 * t * t;
+          const z = dz * 1.9 * t;
+          const w = 0.24 * (1 - t) + 0.02 * t;
+          const h = 0.12 * (1 - t) + 0.04 * t;
+          const mid = V(x, y, z, MIDRIB[0], MIDRIB[1], MIDRIB[2]);
+          const L = V(x + px * w, y - h, z + pz * w, WING[0], WING[1], WING[2]);
+          const R = V(x - px * w, y - h, z - pz * w, WING_D[0], WING_D[1], WING_D[2]);
+          pts.push({ mid, L, R });
+        }
+        for (let s = 0; s < SEG; s++) {
+          const a = pts[s], b = pts[s + 1];
+          addHalf(a.mid, b.mid, b.L, a.L);
+          addHalf(a.mid, a.R, b.R, b.mid);
+        }
+      }
+
+      // 椰子：UV 球（lat 5 × lon 10），顶点色微变
+      const sphere = (cx, cy, cz, r) => {
+        const lat = 5, lon = 10;
+        const vs = [];
+        for (let i = 0; i <= lat; i++) {
+          const th = Math.PI * i / lat, st = Math.sin(th), ct = Math.cos(th);
+          for (let j = 0; j < lon; j++) {
+            const ph = 2 * Math.PI * j / lon;
+            const k = 0.82 + 0.18 * Math.sin(ph * 3 + i);
+            const col = mix(COCO, k);
+            vs.push(V(cx + r * st * Math.cos(ph), cy + r * ct, cz + r * st * Math.sin(ph), col[0], col[1], col[2]));
+          }
+        }
+        for (let i = 0; i < lat; i++) {
+          for (let j = 0; j < lon; j++) {
+            const a = vs[i * lon + j], b = vs[i * lon + (j + 1) % lon], cc = vs[(i + 1) * lon + (j + 1) % lon], d = vs[(i + 1) * lon + j];
+            faces.push([a, b, cc], [a, cc, d]);
+          }
+        }
+      };
+      sphere(0.30, 1.52, 0.30, 0.19);
+      sphere(-0.30, 1.46, 0.30, 0.19);
+    })();
+
+    // 顶点法线（相邻面平均）
+    const vn = verts.map(() => [0, 0, 0]);
+    const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+    const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+    const norm = (v) => { const l = Math.hypot(...v); return l ? [v[0]/l, v[1]/l, v[2]/l] : [0, 1, 0]; };
+    for (const [i, j, k] of faces) {
+      const n = norm(cross(sub(verts[j], verts[i]), sub(verts[k], verts[i])));
+      vn[i][0] += n[0]; vn[i][1] += n[1]; vn[i][2] += n[2];
+      vn[j][0] += n[0]; vn[j][1] += n[1]; vn[j][2] += n[2];
+      vn[k][0] += n[0]; vn[k][1] += n[1]; vn[k][2] += n[2];
+    }
+    for (const n of vn) { const l = Math.hypot(...n); n[0]/=l; n[1]/=l; n[2]/=l; }
+
+    function render(yaw, pitch) {
+      // 天空三段渐变
+      for (let y = 0; y < RES; y++) {
+        const t = y / RES;
+        let r, g, b;
+        if (t < 0.5) { const u = t / 0.5; r = SKY_TOP[0]*(1-u)+SKY_MID[0]*u; g = SKY_TOP[1]*(1-u)+SKY_MID[1]*u; b = SKY_TOP[2]*(1-u)+SKY_MID[2]*u; }
+        else { const u = (t-0.5)/0.5; r = SKY_MID[0]*(1-u)+SKY_BOT[0]*u; g = SKY_MID[1]*(1-u)+SKY_BOT[1]*u; b = SKY_MID[2]*(1-u)+SKY_BOT[2]*u; }
+        for (let x = 0; x < RES; x++) { const i = (y*RES+x)*4; data[i]=r; data[i+1]=g; data[i+2]=b; data[i+3]=255; }
+      }
+      // 太阳（实心盘 + 小晕）
+      const sx0 = 44, sy0 = 38, R = 11;
+      for (let y = 0; y < RES; y++) for (let x = 0; x < RES; x++) {
+        const d2 = (x-sx0)*(x-sx0) + (y-sy0)*(y-sy0);
+        if (d2 < R*R) {
+          const i = (y*RES+x)*4;
+          data[i]=SUN[0]; data[i+1]=SUN[1]; data[i+2]=SUN[2];
+        } else if (d2 < (R*1.9)*(R*1.9)) {
+          const k = (1 - Math.sqrt(d2)/(R*1.9)) * 0.35;
+          const i = (y*RES+x)*4;
+          data[i] = Math.min(255, data[i]*(1-k) + SUN[0]*k);
+          data[i+1] = Math.min(255, data[i+1]*(1-k) + SUN[1]*k);
+          data[i+2] = Math.min(255, data[i+2]*(1-k) + SUN[2]*k);
+        }
+      }
+
+      const dist = 3.6;
+      const cam = [0, 1.05 + dist*Math.sin(pitch), dist*Math.cos(pitch)];
+      const fwd = norm(sub([0,1.05,0], cam));
+      const right = norm(cross(fwd, [0,1,0]));
+      const upc = cross(right, fwd);
+      const f = 1.3;
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      const px = new Float32Array(verts.length), py = new Float32Array(verts.length), pz = new Float32Array(verts.length);
+      const rv = new Array(verts.length), rn = new Array(verts.length);
+
+      for (let i = 0; i < verts.length; i++) {
+        const [x, y, z] = verts[i];
+        const rx = x*cosY + z*sinY, rz = -x*sinY + z*cosY;
+        rv[i] = [rx, y, rz];
+        const [nx, ny, nz] = vn[i];
+        rn[i] = [nx*cosY + nz*sinY, ny, -nx*sinY + nz*cosY];
+        const d = [rx-cam[0], y-cam[1], rz-cam[2]];
+        const xc = dot(d, right), yc = dot(d, upc), zc = dot(d, fwd);
+        px[i] = RES/2 + f*RES/2*(xc/zc);
+        py[i] = RES/2 - f*RES/2*(yc/zc);
+        pz[i] = zc;
+      }
+
+      // 地面（哈希噪点沙地）+ 阴影
+      const d0 = [-cam[0], -cam[1], -cam[2]];
+      const gy = Math.max(0, Math.min(RES-1, RES/2 - f*RES/2*(dot(d0, upc)/dot(d0, fwd))));
+      const hash = (x, y) => {
+        let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return (h ^ (h >>> 16)) >>> 0;
+      };
+      for (let y = gy; y < RES; y++) {
+        for (let x = 0; x < RES; x++) {
+          const n = hash(x, y) % 100;
+          const col = n < 3 ? [194,168,114] : (n < 8 ? [204,178,124] : SAND);
+          const i = (y*RES+x)*4;
+          data[i]=col[0]; data[i+1]=col[1]; data[i+2]=col[2]; data[i+3]=255;
+        }
+      }
+      const shx = RES/2, shy = gy, shr = 30, shy2 = 7;
+      for (let y = Math.max(0, shy-shy2); y <= Math.min(RES-1, shy+shy2); y++) {
+        for (let x = Math.max(0, shx-shr); x <= Math.min(RES-1, shx+shr); x++) {
+          const ex=(x-shx)/shr, ey=(y-shy)/shy2;
+          if (ex*ex+ey*ey <= 1) { const i=(y*RES+x)*4; data[i]*=0.5; data[i+1]*=0.5; data[i+2]*=0.5; }
+        }
+      }
+
+      // 每顶点光照
+      const lit = new Array(verts.length);
+      for (let i = 0; i < verts.length; i++) {
+        const br = 0.36 + 0.64 * Math.max(0, dot(rn[i], LIGHT));
+        lit[i] = [vcol[i][0]*br, vcol[i][1]*br, vcol[i][2]*br];
+      }
+
+      // 深度排序
+      const order = faces.map(f => ({ f, depth: (pz[f[0]]+pz[f[1]]+pz[f[2]])/3 }));
+      order.sort((A, B) => B.depth - A.depth);
+
+      // Gouraud 光栅化（顶点色双线性插值，硬边）
+      for (const { f } of order) {
+        const [i, j, k] = f;
+        const ax=px[i], ay=py[i], bx=px[j], by=py[j], cx=px[k], cy=py[k];
+        const ci=lit[i], cj=lit[j], ck=lit[k];
+        const xmin = Math.max(0, Math.floor(Math.min(ax,bx,cx))), xmax = Math.min(RES-1, Math.ceil(Math.max(ax,bx,cx)));
+        const ymin = Math.max(0, Math.floor(Math.min(ay,by,cy))), ymax = Math.min(RES-1, Math.ceil(Math.max(ay,by,cy)));
+        for (let y = ymin; y <= ymax; y++) for (let x = xmin; x <= xmax; x++) {
+          const X=x+0.5, Y=y+0.5;
+          const w0=(bx-ax)*(Y-ay)-(by-ay)*(X-ax);
+          const w1=(cx-bx)*(Y-by)-(cy-by)*(X-bx);
+          const w2=(ax-cx)*(Y-cy)-(ay-cy)*(X-cx);
+          if ((w0>=0&&w1>=0&&w2>=0)||(w0<=0&&w1<=0&&w2<=0)) {
+            const s = w0+w1+w2, t0=w0/s, t1=w1/s, t2=w2/s;
+            const i4=(y*RES+x)*4;
+            data[i4] = t0*ci[0]+t1*cj[0]+t2*ck[0];
+            data[i4+1] = t0*ci[1]+t1*cj[1]+t2*ck[1];
+            data[i4+2] = t0*ci[2]+t1*cj[2]+t2*ck[2];
+            data[i4+3] = 255;
+          }
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    // 交互
+    let yaw = 0.35, pitch = 0.30, targetYaw = 0.35, targetPitch = 0.30;
+    let dragging = false, lastX = 0, lastY = 0, autoSpin = true;
+    c.addEventListener('mousedown', (e) => { dragging = true; autoSpin = false; c.classList.add('dragging'); lastX = e.clientX; lastY = e.clientY; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY; lastX = e.clientX; lastY = e.clientY;
+      targetYaw += dx * 0.008; targetPitch = Math.max(-0.9, Math.min(1.3, targetPitch + dy * 0.006));
+    });
+    window.addEventListener('mouseup', () => { dragging = false; c.classList.remove('dragging'); });
+    c.addEventListener('touchstart', (e) => { dragging = true; autoSpin = false; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; e.preventDefault(); });
+    c.addEventListener('touchmove', (e) => {
+      if (!dragging) return;
+      const dx = e.touches[0].clientX - lastX, dy = e.touches[0].clientY - lastY; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+      targetYaw += dx * 0.008; targetPitch = Math.max(-0.9, Math.min(1.3, targetPitch + dy * 0.006)); e.preventDefault();
+    });
+    c.addEventListener('touchend', () => { dragging = false; });
+
+    function loop() {
+      if (autoSpin && !dragging) targetYaw += 0.004;
+      yaw += (targetYaw - yaw) * 0.2; pitch += (targetPitch - pitch) * 0.2;
+      render(yaw, pitch);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

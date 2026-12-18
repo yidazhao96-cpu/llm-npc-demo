@@ -1,0 +1,11 @@
+{
+  "name": "llm-npc-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "一个接入 LLM 的「好奇陌生人」NPC 游戏 demo",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test/smoke.mjs"
+  }
+}
